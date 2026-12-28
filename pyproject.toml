@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "OctoPrint-CrashResume"
+dynamic = ["version"]
+description = "Resume a streamed print at the exact gcode line after OctoPrint crashes, verified against the printer's own reported position"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Yelinz" }]
+dependencies = ["OctoPrint>=2.0.0"]
+classifiers = ["Framework :: OctoPrint"]
+
+[project.urls]
+Homepage = "https://github.com/Yelinz/OctoPrint-CrashResume"
+Source = "https://github.com/Yelinz/OctoPrint-CrashResume"
+
+[project.entry-points."octoprint.plugin"]
+crashresume = "octoprint_crashresume"
+
+[tool.setuptools.packages.find]
+include = ["octoprint_crashresume*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "octoprint_crashresume.__version__"}
