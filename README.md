@@ -7,7 +7,7 @@ Developed and tested on one printer: an Ender 3 V2 Neo with MRiscoC Marlin 2.1.4
 ## Install
 In OctoPrint: Settings > Plugin Manager > Get More > "... from URL":
 
-    https://github.com/Yelinz/OctoPrint-CrashResume/archive/0.3.0.zip
+    https://github.com/Yelinz/OctoPrint-CrashResume/archive/0.3.1.zip
 
 Needs OctoPrint 2.0 or newer on Python 3.10 or newer. Then read [Requirements and cautions](#requirements-and-cautions), above all the part about the start script.
 

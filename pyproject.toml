@@ -10,8 +10,7 @@ readme = "README.md"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
-authors = [{ name = "Yelinz" }]
-dependencies = ["OctoPrint>=2.0.0"]
+authors = [{ name = "Yelinz", email = "octoprint.roulette275@passmail.com" }]
 classifiers = ["Framework :: OctoPrint"]
 
 [project.urls]

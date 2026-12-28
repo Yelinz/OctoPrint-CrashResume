@@ -17,7 +17,7 @@ from octoprint.access.permissions import Permissions
 
 from . import core
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 GITHUB_USER = "Yelinz"
 GITHUB_REPO = "OctoPrint-CrashResume"
 FIRMWARE_DEFAULT_STEPPER_TIMEOUT = 120
@@ -675,7 +675,6 @@ class CrashResumePlugin(
 
 __plugin_name__ = "Crash Resume"
 __plugin_version__ = __version__
-__plugin_description__ = "Resumes a streamed print at the exact gcode line after OctoPrint crashes, verified against the printer's reported position."
 __plugin_author__ = "Yelinz"
 __plugin_url__ = "https://github.com/%s/%s" % (GITHUB_USER, GITHUB_REPO)
 __plugin_license__ = "AGPLv3"
