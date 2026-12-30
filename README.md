@@ -32,11 +32,18 @@ Expect a visible line in the print where it resumed. The longer the part cooled,
 
 ## When it refuses
 
-- The printer's position matches none of the last lines sent.
+- The printer's position matches none of the last lines sent, or the printer restarted and lost it. This always happens with OctoPrint's virtual printer.
+- Nothing had been printed yet, for example during heat-up. Start the print again instead.
 - The printer stood still for more than 9 minutes. After 10 minutes the motors switch off and the head could have moved.
 - The nozzle or bed has cooled down or has a different target temperature.
 - The gcode file changed, or contains commands the plugin does not know.
-- Resuming could repeat something that must not happen twice, such as extrusion, homing or a filament change.
+- Resuming could repeat something that must not happen twice: extrusion, or one of the commands below.
+
+### Commands it checks
+
+`G10` `G11` `G12` `G27` `G28` `G29` `G60` `G61` `M0` `M1` `M18` `M25` `M84` `M600` `M601` `M701` `M702`, and `M486` with `P`, `C`, `U` or `R`.
+
+Only the lines between the printer's position and the last line sent count. Your files can contain these commands: `M84` in the end gcode does not stop you from resuming a print that crashed before it.
 
 ## Long outages
 

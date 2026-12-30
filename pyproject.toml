@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "OctoPrint-CrashResume"
-dynamic = ["version"]
+version = "0.5.1"
 description = "Resume a streamed print at the exact gcode line after OctoPrint crashes, verified against the printer's own reported position"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -25,6 +25,3 @@ include = ["octoprint_crashresume*"]
 
 [tool.setuptools.package-data]
 octoprint_crashresume = ["templates/*.jinja2", "static/js/*.js"]
-
-[tool.setuptools.dynamic]
-version = {attr = "octoprint_crashresume.__version__"}

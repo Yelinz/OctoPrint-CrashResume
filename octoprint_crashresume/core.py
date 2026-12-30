@@ -176,6 +176,7 @@ class Sim:
         self.speed = 100.0
         self.unknown = set()
         self.barriers = 0
+        self.last_barrier = None
         self.ext = 0.0
         self.ret = 0.0
         self.retract_len = 0.0
@@ -250,15 +251,18 @@ class Sim:
         elif cmd == "M486":
             if set(a) & set("PCUR"):
                 self.barriers += 1
+                self.last_barrier = cmd
         elif cmd in BARRIERS:
             self.barriers += 1
+            self.last_barrier = cmd
         elif cmd not in KNOWN:
             self.unknown.add(cmd)
 
     def state(self):
         return dict(xyze=tuple(self.pos[k] for k in "XYZE"), abs_xyz=self.abs_xyz,
                     abs_e=self.abs_e, hotend=self.hotend, bed=self.bed, fan=self.fan,
-                    flow=self.flow, speed=self.speed, feed=self.feed, barriers=self.barriers, ext=self.ext,
+                    flow=self.flow, speed=self.speed, feed=self.feed, barriers=self.barriers,
+                    last_barrier=self.last_barrier, ext=self.ext,
                     ret=self.ret, retract_len=self.retract_len, zext=self.zext, accel=list(self.accel.values()),
                     jerk=list(self.jerk.values()), m73=self.m73)
 
@@ -769,8 +773,15 @@ def decide(journal, observed_xyze, observed_temps, sim_states, *, probe=None, un
     if not cands:
         return no("no candidate line could be simulated")
     idx = [i for i, c in enumerate(cands) if match(c[2])]
+    last_sent = sim_states[sent[-1][1]]
+    not_resumable = None
+    if last_sent["ext"] == 0:
+        not_resumable = "nothing had been printed yet: start the print again from the beginning"
+    elif all(abs(v) <= tol_xyz for v in observed_xyze) and not match(last_sent):
+        not_resumable = ("the printer reports position 0, 0, 0: it has restarted and lost its position "
+                         "(OctoPrint's virtual printer always restarts together with OctoPrint)")
     if not idx:
-        return no(f"printer position matches none of the last {len(cands)} sent lines",
+        return no(not_resumable or f"printer position matches none of the last {len(cands)} sent lines",
                   checked=len(cands), matches=0)
     nj = len([c for c in cands if c[1] != journal.get("next_pos")])
     k = idx[0]      # earliest match: repeating a line is safe, skipping one is not
@@ -778,8 +789,9 @@ def decide(journal, observed_xyze, observed_temps, sim_states, *, probe=None, un
     tail = [c[2] for c in cands[k:nj]] or [st]
     base = dict(pos=pos, lineno=lineno, matches=len(idx), checked=len(cands), method="position")
     if tail[-1]["barriers"] != st["barriers"]:
-        return no("a command that must not be replayed (M600/M0/G28/G29/G10/M84/...) lies between the matched "
-                  "line and the last sent line", **base)
+        line, _, blocked = next(c for c in cands[k:nj] if c[2]["barriers"] != st["barriers"])
+        return no(not_resumable or f"cannot tell whether the printer already ran {blocked['last_barrier']} "
+                  f"(line {line}), which must not be replayed", **base)
     if abs(tail[-1]["ext"] - st["ext"]) > 1e-6:
         return no("extrusion happens between the matched line and the last sent line (the head returned to the "
                   "same place): replaying could extrude twice", **base)

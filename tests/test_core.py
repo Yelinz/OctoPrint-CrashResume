@@ -231,6 +231,30 @@ class Round3Core(unittest.TestCase):
         r, _ = self._run(text, 9, (10, 10, .2, 0.0))
         self.assertFalse(r["ok"]); self.assertIn("extrusion happens", r["reason"])
 
+    START = "M140 S60\nM104 S200\nG28\nG90\nM83\nM190 S60\nM109 S200\n"
+    BODY = "G1 X10 Y10 Z0.2\nG1 X20 Y10 E1\nG1 X20 Y20 E1\nG1 X10 Y20 E1\n"
+    END = "G1 X0 Y0 Z10\nM84\n"
+
+    def test_m84_in_the_end_gcode_does_not_block_a_crash_during_the_print(self):
+        for upto, observed in ((9, (20, 10, .2, 1.0)), (10, (20, 20, .2, 2.0)), (11, (10, 20, .2, 3.0))):
+            r, ends = self._run(self.START + self.BODY + self.END, upto, observed)
+            self.assertTrue(r["ok"], r); self.assertEqual(r["pos"], ends[upto - 1])
+
+    def test_crash_after_the_end_gcode_names_the_command_and_line(self):
+        r, _ = self._run(self.START + self.BODY + self.END, 13, (0, 0, 10, 3.0))
+        self.assertFalse(r["ok"]); self.assertIn("M84 (line 13)", r["reason"])
+
+    def test_crash_while_heating_says_nothing_was_printed(self):
+        for observed in ((0, 0, 0, 0), (0, 0, 10, 0)):
+            r, _ = self._run(self.START + self.BODY + self.END, 7, observed)
+            self.assertFalse(r["ok"]); self.assertIn("nothing had been printed yet", r["reason"])
+
+    def test_restarted_printer_is_named_instead_of_a_command(self):
+        for body in (self.BODY, self.BODY * 30):
+            text = self.START + body + self.END
+            r, _ = self._run(text, len(text.splitlines()) - 2, (0, 0, 0, 0))
+            self.assertFalse(r["ok"]); self.assertIn("lost its position", r["reason"])
+
     def test_next_unjournalled_line_is_a_position_candidate(self):
         text = "G90\nM83\nM104 S200\nM140 S60\nG1 X10 Y10 Z0.2\nG1 X20 Y10 E1\nM600\nG1 X30 Y10 E1\n"
         r, _ = self._run(text, 6, (20, 10, .2, 1.0), next_pos=True)

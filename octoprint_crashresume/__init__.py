@@ -13,7 +13,6 @@ from octoprint.settings import settings as octoprint_settings
 
 from . import core
 
-__version__ = "0.5.0"
 GITHUB_USER = "Yelinz"
 GITHUB_REPO = "OctoPrint-CrashResume"
 FIRMWARE_DEFAULT_STEPPER_TIMEOUT = 120
@@ -668,7 +667,6 @@ class CrashResumePlugin(
 
 
 __plugin_name__ = "Crash Resume"
-__plugin_version__ = __version__
 __plugin_author__ = "Yelinz"
 __plugin_url__ = f"https://github.com/{GITHUB_USER}/{GITHUB_REPO}"
 __plugin_license__ = "AGPLv3"
