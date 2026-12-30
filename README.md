@@ -2,7 +2,7 @@
 
 Resumes a **streamed** print at the matching gcode line after OctoPrint (or its container) dies while the printer keeps power and position. Not for SD prints, and not a power-loss recovery (heat and position are assumed intact).
 
-Developed and tested on one printer: an Ender 3 V2 Neo with MRiscoC Marlin 2.1.4. See [Not verified](#not-verified) for the limits of the testing, and stay next to the printer for a resume.
+Developed and tested on one printer: an Ender 3 V2 Neo with MRiscoC Marlin 2.1.4. Stay next to the printer for a resume.
 
 ## Install
 In OctoPrint: Settings > Plugin Manager > Get More > "... from URL":
@@ -14,7 +14,7 @@ Needs OctoPrint 2.0 or newer on Python 3.10 or newer. Then read [Requirements an
 ## Use
 After a crash, connect the printer. A **Crash Resume** panel appears in the sidebar, below the files. It is hidden while there is nothing to resume.
 
-![The panel with a plan that has warnings](docs/panel.png)
+![The panel with a plan](docs/panel.png) ![The same after a long outage, with warnings to accept](docs/panel_warnings.png)
 
 1. **Check if it can resume** compares the printer with the file. Nothing moves.
 2. **Resume print** starts from the line shown. If there are warnings, tick the box first. The check is valid for 60 s; after that, check again.
@@ -76,7 +76,7 @@ OctoPrint runs the `beforePrintStarted` GCODE script for every started job, a re
 
 ## Requirements and cautions
 - OctoPrint 2.0 or newer (uses `set_job`).
-- Connect OctoPrint to the printer first (autoconnect is off by default). Reconnecting must not reset the board; this is not verified on the target printer.
+- Connect OctoPrint to the printer first (autoconnect is off by default). Reconnecting must not reset the board.
 - Check the "Before print job starts" gcode script does nothing that assumes a fresh start (it runs again on resume).
 - A normal resume needs the heaters still at temperature (assisted resume reheats). A resume always leaves a stall mark on the part.
 - Network: none. It writes to the printer `M84 S600`/`S120` (stepper timeout), `M114`/`M105`, if enabled the probe line at startup, and, for an acknowledged assisted resume, the preamble (heaters, purge, Z/XY moves). If the job does not start after the preamble was queued, it queues a lift and heaters-off. Cancelling during the preamble does NOT discard the rest of the queued preamble (OctoPrint keeps its send queue): watch the first minutes; and to its own journal folder. It starts a print only after your confirmation (unless `auto_confirm`). Software updates use OctoPrint's `github_release` check against `Yelinz/OctoPrint-CrashResume`.
@@ -104,6 +104,3 @@ Monte-Carlo over four real gcode files (1500 random crash points each; the print
 Works with autoconnect on. If the PC rebooted and there is no probe result, the plugin searches the gcode for the position `M114` reports, from `window` lines before the last journalled line to 5000 lines after it (a hanging PC can lose minutes of journal). It accepts exactly one match on X/Y/Z/E. It refuses if there is none or more than one, if the same X/Y/Z occurs with an E less than 0.3 mm away, or if a command that must not be replayed lies in between. The plan always carries a warning, so it needs `"acknowledge": true` and is never auto-confirmed; without `assisted_resume` the standstill limit still applies.
 Offline simulation (4000 crashes for each of 3 loss ranges on each of 3 real files, M114 rounded to 2 decimals): with up to 3000 lines lost, 96-99 % found, 0.6-3.8 % refused, never more than 0.0008 mm of filament repeated; with the true line out of range (5001-20000 lines lost) all 12000 refused.
 This tests the decision logic against the plugin's own simulator, not Marlin.
-
-## Not verified
-Real Marlin behaviour with the plugin itself. What a real printer has shown so far (2026-12-19, by a separate one-off streamer during a manual rescue, not by this plugin): opening the serial port did **not** reset this Ender 3 V2 Neo board (autoreport survived, position intact), its baud is 250000, `M114` after an outage reported the true position, the planner buffer lets "sent" run ahead of the nozzle (the firmware source acks after processing a command; the lag is the motion planner's buffer, not a command ring), heaters had switched themselves off. **Verified on the real printer with the plugin itself (2026-12-20, `tests/real_printer.py`, a no-motion, no-heat job of `M118`/`G4` lines run in a throwaway OctoPrint instance and killed with SIGKILL mid-job):** the startup probe got the firmware's last accepted line at 250000 baud (`alive=True`, `reset=False`), agreed with `M114`, the plugin resumed at that exact line, and the printer's own `M118` echoes showed all 1500 lines once, in order, with no gap or repeat; the plugin restored the stepper timeout afterwards. **Also verified on the real printer (2026-12-20, `tests/real_printer_motion.py`, bed clear, throwaway OctoPrint instance, hard kill mid-job, an `M118 Snnnn` marker after every move, the printer's own echoes checked for gaps and repeats):** (1) `air`: homing plus a 233-move zig-zag at Z40, resumed by the position method alone: 233/233 markers, none missing or repeated; (2) `air_probe`: the same through the probe (`N=198`, `alive=True`); (3) `hot`: 210/50 TPU print of intro lines and a 12-layer square, killed at 50 %, resumed 3 s later by probe + `M114` with the heaters still hot: 157/157; (4) `hot_pos`: the same by the position method alone: 157/157; (5) `assisted`: host down 11 minutes, the firmware's idle timeout switched the heaters off, the plugin offered an assisted plan (standstill and cold-heater warnings, 25-line preamble), refused to confirm without `acknowledge` (HTTP 400), then lifted, parked beside the part, heated bed first then nozzle, purged 10 mm, returned, lowered and finished the square: 157/157 markers, printer cold afterwards. What these runs do not show: the physical quality of the resumed layers (inspect the three test squares on the bed: a visible seam at the resume layer is expected, and the assisted square has a melted spot where the nozzle stood hot for 10 minutes), `M114` against a heavy planner backlog, drift of an axis while the steppers are free, float rounding of E, whether Z/XY drift while steppers are free over an hour (it cannot be measured from software), files with `\r`-only newlines or invalid UTF-8 (byte offsets could drift), the HTTP permission check for non-admin users. `probe_on_startup` uses a private OctoPrint attribute (`_current_line`) to journal each line's N; if it is unavailable the plugin silently uses the position method.

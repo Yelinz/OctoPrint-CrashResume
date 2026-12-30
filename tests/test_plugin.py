@@ -55,8 +55,8 @@ def build(tmp, printer, **settings):
     pl._logger = mock.Mock(); pl._plugin_manager = mock.Mock(); pl._identifier = "crashresume"
     pl._file_manager = mock.Mock(); pl._file_manager.create_job.return_value = "JOB"
     pl.get_plugin_data_folder = lambda: tmp
-    pl._start_script = lambda: None          # no beforePrintStarted script unless a test sets one
-    pl._bed = lambda: (220.0, 220.0, 250.0)   # explicit bed: an unreadable profile now refuses instead of guessing
+    pl._start_script = lambda: None
+    pl._bed = lambda: (220.0, 220.0, 250.0)
     return pl
 
 
@@ -101,12 +101,11 @@ class Resume(Base):
         pr = Printer(replies=GOOD); pl = self.plugin(pr); self.make_journal(pl, "old.jsonl")
         self.go(pl)
         self.assertTrue(pl._last_result["ok"], pl._last_result); self.assertEqual(pr.set_job_calls, [("JOB", self.ends[5])])
-        # OctoPrint says "printing" (STARTING) but nothing was streamed yet: old journal must still be recoverable
         self.assertIsNotNone(core.find_unfinished(pl._jdir()))
         pl._ensure_journal("local", "a.gcode", "a.gcode")
-        self.assertIsNotNone(core.find_unfinished(pl._jdir(), exclude=pl._live_path()))   # new journal is empty, old still pending
+        self.assertIsNotNone(core.find_unfinished(pl._jdir(), exclude=pl._live_path()))
         pl.hook_sent(Comm(1), "sent", "M106", None, "M106", tags={"source:file", "filepos:%d" % self.ends[6], "fileline:1"})
-        self.assertIsNone(core.find_unfinished(pl._jdir(), exclude=pl._live_path()))      # now it is finished
+        self.assertIsNone(core.find_unfinished(pl._jdir(), exclude=pl._live_path()))
         old = core.read_journal(os.path.join(pl._jdir(), "old.jsonl"))["end"]
         self.assertEqual((old["why"], old["resume_pos"], old["method"]), ("resumed", self.ends[5], "position"))
         new = [f for f in os.listdir(pl._jdir()) if f != "old.jsonl"][0]
@@ -119,11 +118,9 @@ class Resume(Base):
         with t, sl: self.go(pl)
         self.assertFalse(pl._last_result["ok"]); self.assertIn("did not start the job", pl._last_result["reason"])
         self.assertIsNotNone(core.find_unfinished(pl._jdir())); self.assertEqual(pl._status, "pending")
-        # an unrelated job within the TTL must not be linked ...
         pl._ensure_journal("local", "other.gcode", "other.gcode")
         self.assertIsNone(pl._journal_link)
         pl._close_journal("done", final=True)
-        # ... but the same file starting late is a candidate (confirmed only by its first streamed offset)
         pl._ensure_journal("local", "a.gcode", "a.gcode")
         self.assertIsNotNone(pl._journal_link)
 
@@ -150,7 +147,7 @@ class Confirmation(Base):
         pr = Printer(replies=GOOD); pl = self.plugin(pr); self.make_journal(pl)
         self.go(pl, confirm=False)
         self.assertEqual(pr.set_job_calls, []); self.assertIsNotNone(pl._plan); self.assertEqual(pl._status, "awaiting_confirmation")
-        self.assertTrue(pl._last_result["awaiting_confirmation"]); self.assertNotIn("token", pl._last_result)   # token not kept in last_result/log
+        self.assertTrue(pl._last_result["awaiting_confirmation"]); self.assertNotIn("token", pl._last_result)
 
     def test_expired_plan_refused_and_status_recovers(self):
         pr = Printer(replies=GOOD); pl = self.plugin(pr); self.make_journal(pl)
@@ -196,7 +193,7 @@ class Probe(Base):
     def jpath(self, pl): return os.path.join(pl._jdir(), "1.jsonl")
 
     def test_exact_line(self):
-        pr = Printer(replies=GOOD); pl = self.plugin(pr); self.make_journal(pl, with_n=True)   # line 6 has N=106
+        pr = Printer(replies=GOOD); pl = self.plugin(pr); self.make_journal(pl, with_n=True)
         pl._startup_probe_result = dict(n=106, reset=False, journal=self.jpath(pl))
         self.go(pl); self.assertEqual(pl._last_result["method"], "probe"); self.assertEqual(pr.set_job_calls[0][1], self.ends[5])
 
@@ -211,8 +208,8 @@ class Probe(Base):
         self.assertIn("rebooted", pl._last_result["reason"])
 
     def test_stale_or_implausible_probe_falls_back(self):
-        for res in (dict(n=104, reset=False, journal="/other.jsonl"),          # other journal
-                    dict(n=3, reset=False, journal=None)):                     # N reset by the connect handshake
+        for res in (dict(n=104, reset=False, journal="/other.jsonl"),
+                    dict(n=3, reset=False, journal=None)):
             pl = self.plugin(); self.make_journal(pl, with_n=True)
             res = dict(res); res["journal"] = res["journal"] or self.jpath(pl); pl._startup_probe_result = res
             self.go(pl)
@@ -225,7 +222,6 @@ class Probe(Base):
         self.assertFalse(pl._last_result["ok"]); self.assertIn("journal is behind", pl._last_result["reason"])
 
     def test_journal_one_line_behind_printer(self):
-        # printer accepted line 6 (X20 Y20, N=106) but the journal only has lines 1-5 (last N=105)
         pr = Printer(replies=GOOD); pl = self.plugin(pr); self.make_journal(pl, with_n=True, upto=5)
         pl._startup_probe_result = dict(n=106, reset=False, journal=self.jpath(pl)); self.go(pl)
         self.assertTrue(pl._last_result["ok"], pl._last_result); self.assertEqual(pr.set_job_calls[0][1], self.ends[5])
@@ -237,7 +233,7 @@ class Probe(Base):
         for l in text.splitlines(True):
             p += len(l.encode()); self.ends.append(p)
         pr = Printer(replies=["X:20.00 Y:10.00 Z:0.20 E:1.50 Count", GOOD[1]]); pl = self.plugin(pr)
-        self.make_journal(pl, with_n=True, upto=5)           # journal ends at line 5 (N=105); M600 (line 6, N=106) not journalled
+        self.make_journal(pl, with_n=True, upto=5)
         pl._startup_probe_result = dict(n=106, reset=False, journal=self.jpath(pl))
         self.go(pl)
         self.assertFalse(pl._last_result["ok"]); self.assertIn("one line behind", pl._last_result["reason"]); self.assertEqual(pr.set_job_calls, [])
@@ -252,7 +248,7 @@ class Probe(Base):
             def read(s, n): return (s.chunks.pop(0) if s.chunks else b"") if s.wrote else b""
             def close(s): s.closed = True
         ser = Ser()
-        with mock.patch.dict(sys.modules, {"serial": mock.Mock(Serial=mock.Mock(return_value=ser))}):
+        with mock.patch.object(m, "serial", mock.Mock(Serial=mock.Mock(return_value=ser))):
             pl._startup_probe()
         self.assertEqual(pl._startup_probe_result["n"], 106); self.assertTrue(ser.closed); self.assertEqual(pl._probe_state, "done")
 
@@ -317,7 +313,7 @@ class Journalling(Base):
         pl = self.plugin(); pl._file_manager.path_on_disk.return_value = "/nonexistent/x.gcode"
         pl._ensure_journal("local", "x.gcode", "x"); self.assertTrue(pl._journal_failed)
         pl._ensure_journal("local", "x.gcode", "x"); self.assertEqual(pl._logger.exception.call_count, 1)
-        pl.on_event("PrintStarted", dict(origin="local", path="x.gcode", name="x"))   # new job resets the flag
+        pl.on_event("PrintStarted", dict(origin="local", path="x.gcode", name="x"))
         self.assertEqual(pl._logger.exception.call_count, 2)
 
     def test_write_error_disables_journal_for_that_job_only(self):
@@ -326,7 +322,7 @@ class Journalling(Base):
         pl.hook_sent(Comm(3), "sent", "G1", None, "G1", tags={"source:file", "filepos:5", "fileline:1"})
         self.assertIsNone(pl._journal); self.assertTrue(pl._journal_failed)
         pl.hook_sent(Comm(4), "sent", "G1", None, "G1", tags={"source:file", "filepos:9", "fileline:2"})
-        self.assertIsNone(pl._journal)   # not silently reopened mid-job
+        self.assertIsNone(pl._journal)
         pl.on_event("PrintDone", {}); self.assertFalse(pl._journal_failed)
 
     def test_printfailed_makes_job_recoverable_without_restart(self):
@@ -347,7 +343,6 @@ class Round3(Base):
     def test_plan_is_bound_to_its_journal(self):
         pr = Printer(replies=GOOD); pl = self.plugin(pr); self.make_journal(pl, "1.jsonl"); self.go(pl, confirm=False)
         token = pl._plan["token"]
-        # another print fails in the meantime: a different journal becomes the pending one
         self.make_journal(pl, "2.jsonl"); pl._refresh_pending()
         self.assertTrue(pl._resume_lock.acquire(blocking=False)); pl._guarded(pl._execute, token)
         self.assertFalse(pl._last_result["ok"]); self.assertEqual(pr.set_job_calls, [])
@@ -360,7 +355,7 @@ class Round3(Base):
     def test_gap_uses_journalled_stepper_timeout(self):
         pl = self.printing_plugin()
         pl.hook_sent(Comm(1), "sent", "G90", None, "G90", tags={"source:file", "filepos:5", "fileline:1"})
-        self.assertEqual(pl._max_gap({"stepper": None}), 60)            # M84 never reached the printer: firmware 120 - 60 margin
+        self.assertEqual(pl._max_gap({"stepper": None}), 60)
         pl.hook_sent(Comm(2), "sent", "M84 S600", None, "M84", tags={"plugin:crashresume"})
         pl.hook_sent(Comm(3), "sent", "G90", None, "G90", tags={"source:file", "filepos:9", "fileline:2"})
         path = pl._journal.path; pl._close_journal("failed", final=False)
@@ -368,8 +363,8 @@ class Round3(Base):
         self.assertEqual(pl._max_gap(None), 60)
 
     def test_gap_refusal_when_m84_never_sent(self):
-        pl = self.plugin(); path = self.make_journal(pl)                # no m84 record -> 60 s limit
-        core.append_record(path, t="s", l=7, p=self.ends[5])            # fresh ts
+        pl = self.plugin(); path = self.make_journal(pl)
+        core.append_record(path, t="s", l=7, p=self.ends[5])
         self.assertEqual(pl._max_gap(core.read_journal(path)), 60)
 
     def test_journal_error_then_done_finishes_the_journal(self):
@@ -378,7 +373,7 @@ class Round3(Base):
         path = pl._journal.path
         pl._journal.write = mock.Mock(side_effect=OSError("disk full"))
         pl.hook_sent(Comm(3), "sent", "G90", None, "G90", tags={"source:file", "filepos:9", "fileline:2"})
-        self.assertIsNone(core.find_unfinished(pl._jdir()))   # a journal that broke mid-job is never offered for resume
+        self.assertIsNone(core.find_unfinished(pl._jdir()))
         pl.on_event("PrintDone", {})
         self.assertIsNone(core.find_unfinished(pl._jdir())); self.assertEqual(pl._status, "idle")
 
@@ -388,7 +383,7 @@ class Round3(Base):
         pl.on_event("PrintCancelled", {})
         pl.hook_sent(Comm(3), "sent", "G90", None, "G90", tags={"source:file", "filepos:9", "fileline:2"})
         self.assertIsNone(pl._journal); self.assertEqual(len(os.listdir(pl._jdir())), 1)
-        pr = Printer(); pr.printing = False; pl2 = self.plugin(pr)                    # also: not printing -> never open
+        pr = Printer(); pr.printing = False; pl2 = self.plugin(pr)
         pl2.hook_sent(Comm(1), "sent", "G90", None, "G90", tags={"source:file", "filepos:5", "fileline:1"})
         self.assertIsNone(pl2._journal)
 
@@ -396,7 +391,7 @@ class Round3(Base):
         pr = Printer(replies=GOOD); pl = self.plugin(pr); self.make_journal(pl, "old.jsonl"); self.go(pl)
         pr.printing = True
         pl._ensure_journal("local", "a.gcode", "a.gcode")
-        pl.hook_sent(Comm(1), "sent", "G90", None, "G90", tags={"source:file", "filepos:5", "fileline:1"})  # from the start, not the resume point
+        pl.hook_sent(Comm(1), "sent", "G90", None, "G90", tags={"source:file", "filepos:5", "fileline:1"})
         self.assertIsNone(core.read_journal(pl._journal.path)["link"])
         self.assertIsNone(core.read_journal(os.path.join(pl._jdir(), "old.jsonl"))["end"])
 
@@ -408,19 +403,21 @@ class Round3(Base):
             def read(s, n): return b""
             def close(s): pass
         t = iter(x * 0.4 for x in range(1000))
-        with mock.patch.dict(sys.modules, {"serial": mock.Mock(Serial=mock.Mock(return_value=Ser()))}), \
+        with mock.patch.object(m, "serial", mock.Mock(Serial=mock.Mock(return_value=Ser()))), \
              mock.patch.object(core.time, "monotonic", side_effect=lambda: next(t)):
             pl._startup_probe()
         self.assertIsNone(pl._startup_probe_result["n"]); self.assertIn("no reply", pl._probe_state)
 
     def test_startup_probe_opens_the_journalled_port(self):
         pl = self.plugin(probe_on_startup=True); self.make_journal(pl, with_n=True); pl._refresh_pending()
-        ser = mock.Mock(); ser.read.side_effect = [b"", b"Last Line: 106\nResend: 107\nok\n"] + [b""] * 5
+        ser = mock.Mock()
+        ser.read.side_effect = lambda n: b"Last Line: 106\nResend: 107\nok\n" if ser.write.called else b"T:20.0 /0.0\n"
         serial = mock.Mock(Serial=mock.Mock(return_value=ser))
-        with mock.patch.dict(sys.modules, {"serial": serial}):
+        with mock.patch.object(m, "serial", serial):
             pl._startup_probe()
         args, kw = serial.Serial.call_args
         self.assertEqual(args, ("/dev/x", 115200)); self.assertTrue(kw["exclusive"])
+        self.assertEqual(pl._startup_probe_result["n"], 106)
 
     def test_no_temperature_reply_reason(self):
         pl = self.plugin(Printer(replies=GOOD[:1])); self.make_journal(pl)
@@ -482,20 +479,19 @@ class Round4(Base):
 
     def test_no_sha_refuses_to_resume(self):
         pl = self.plugin(); path = self.make_journal(pl)
-        text = open(path).read().replace('"t":"sha"', '"t":"zzz"'); open(path, "w").write(text)   # fingerprint never journalled
+        text = open(path).read().replace('"t":"sha"', '"t":"zzz"'); open(path, "w").write(text)
         self.go(pl); self.assertFalse(pl._last_result["ok"]); self.assertIn("fingerprint", pl._last_result["reason"])
 
     def test_meta_keeps_sha_and_stepper_inside_the_tail_window(self):
         pl = self.printing_plugin()
-        with mock.patch.object(m.threading, "Thread"):            # no real hash thread: its timing would decide the test
-            for i in range(1, 1000): self.line(pl, i)             # the head window (16 KB) is long full ...
-        pl._write_sha(self.gc, pl._journal)                       # ... when the hash finishes
+        with mock.patch.object(m.threading, "Thread"):
+            for i in range(1, 1000): self.line(pl, i)
+        pl._write_sha(self.gc, pl._journal)
         pl.hook_sent(Comm(2), "sent", "M84 S30", None, "M84", tags={"plugin:crashresume"})
-        for i in range(1000, 9000): self.line(pl, i)              # far past head + tail windows
+        for i in range(1000, 9000): self.line(pl, i)
         path = pl._journal.path; pl._close_journal("failed", final=False)
         self.assertGreater(os.path.getsize(path), 300_000)
         j = core.read_journal(path); self.assertTrue(j["sha"]); self.assertEqual(j["stepper"], 30)
-        # and without the periodic meta records both would be lost (the test can fail)
         text = "".join(l for l in open(path) if '"t":"meta"' not in l); open(path, "w").write(text)
         j = core.read_journal(path); self.assertIsNone(j["sha"]); self.assertIsNone(j["stepper"])
 
@@ -518,7 +514,7 @@ class Round4(Base):
     def test_reboot_without_probe_searches_the_gcode_and_needs_ack(self):
         pr, pl, path = self.rebooted(auto_confirm=True); self.go(pl, confirm=False)
         self.assertIsNotNone(pl._plan, pl._last_result); self.assertEqual(pl._plan["method"], "scan")
-        self.assertTrue(pl._last_result["needs_ack"]); self.assertEqual(pr.set_job_calls, [])      # never auto-confirmed
+        self.assertTrue(pl._last_result["needs_ack"]); self.assertEqual(pr.set_job_calls, [])
         self.assertTrue(pl._plan["strict_gap"])
 
     def test_reboot_search_refuses_a_printer_that_lost_its_position(self):
@@ -528,7 +524,7 @@ class Round4(Base):
 
     def test_unsimulatable_journal_offset_refuses(self):
         pl = self.plugin(); path = self.make_journal(pl)
-        core.append_record(path, t="s", l=7, p=self.ends[5] + 1)     # not a line boundary of the simulated gcode
+        core.append_record(path, t="s", l=7, p=self.ends[5] + 1)
         self.go(pl); self.assertFalse(pl._last_result["ok"]); self.assertIn("line boundaries", pl._last_result["reason"])
 
     def test_discard_restores_stepper_timeout(self):
@@ -552,7 +548,7 @@ class Round4(Base):
 
     def test_stepper_timeout_restored_even_after_journal_failure(self):
         pr = Printer(replies=GOOD); pr.printing = True; pl = self.plugin(pr)
-        self.line(pl, 1)                                         # opens journal, sends M84 S600
+        self.line(pl, 1)
         self.assertIn("M84 S600", pr.cmds)
         pl._journal.write = mock.Mock(side_effect=OSError("disk full")); self.line(pl, 2)
         pl.on_event("PrintDone", {})
@@ -560,23 +556,23 @@ class Round4(Base):
 
     def test_m84_from_any_source_is_journalled(self):
         pl = self.printing_plugin(); self.line(pl, 1)
-        pl.hook_sent(Comm(3), "sent", "M84 S30", None, "M84", tags={"source:file", "filepos:99", "fileline:9"})   # in the gcode itself
+        pl.hook_sent(Comm(3), "sent", "M84 S30", None, "M84", tags={"source:file", "filepos:99", "fileline:9"})
         path = pl._journal.path; pl._close_journal("failed", final=False)
         self.assertEqual(core.read_journal(path)["stepper"], 30)
 
     def test_first_lines_kept_when_resume_follows_a_close_immediately(self):
         pr = Printer(replies=GOOD); pl = self.plugin(pr); self.make_journal(pl, "old.jsonl"); self.go(pl); pr.printing = True
-        pl._closed_at = time.time()                              # a job ended a moment ago ...
-        self.line(pl, 1, pos=self.ends[6])                       # ... the resumed job's first line arrives before PrintStarted is handled
+        pl._closed_at = time.time()
+        self.line(pl, 1, pos=self.ends[6])
         self.assertIsNotNone(pl._journal)
         self.assertEqual(core.read_journal(pl._journal.path)["link"]["prev"], "old.jsonl")
 
     def test_sha_thread_never_writes_into_a_later_job(self):
         pl = self.printing_plugin()
-        with mock.patch.object(m.threading, "Thread"):          # no real hash threads: we play the late one by hand
+        with mock.patch.object(m.threading, "Thread"):
             self.line(pl, 1); first = pl._journal
             pl.on_event("PrintCancelled", {}); pl._closed_at = 0; self.line(pl, 1); second = pl._journal
-        pl._write_sha(self.gc, first)                            # the first job's late hash result
+        pl._write_sha(self.gc, first)
         self.assertFalse(core.read_journal(second.path)["sha"])
 
     def test_pending_prev_comes_from_the_link_record(self):
@@ -588,7 +584,7 @@ class Round4(Base):
         self.assertEqual(data["pending"]["prev"], "old.jsonl")
 
 
-COLD = ["X:20.00 Y:20.00 Z:0.20 E:3.00 Count X:0", "ok T:24.0 /0.0 B:24.0 /0.0 @:0"]   # what the firmware idle timeout leaves
+COLD = ["X:20.00 Y:20.00 Z:0.20 E:3.00 Count X:0", "ok T:24.0 /0.0 B:24.0 /0.0 @:0"]
 
 
 class AssistedResume(Base):
@@ -609,7 +605,7 @@ class AssistedResume(Base):
         pr, pl = self.setup_cold(); self.go(pl, confirm=False)
         plan = pl._plan
         self.assertIsNotNone(plan, pl._last_result)
-        self.assertTrue(plan["reheat"]); self.assertGreaterEqual(len(plan["warnings"]), 2)       # long standstill + cold heaters
+        self.assertTrue(plan["reheat"]); self.assertGreaterEqual(len(plan["warnings"]), 2)
         self.assertIn("M109 S200", plan["preamble"]); self.assertFalse(any(l.startswith("G28") for l in plan["preamble"]))
         self.assertTrue(pl._last_result["needs_ack"]); self.assertEqual(pr.set_job_calls, [])
 
@@ -623,7 +619,7 @@ class AssistedResume(Base):
         with c1, c2:
             pl._guarded(pl._execute, pl._plan["token"], True)
         last = pr.events[-1][1]
-        self.assertIn("M104 S0", last); self.assertIn("M140 S0", last)      # nozzle not left hot on the part
+        self.assertIn("M104 S0", last); self.assertIn("M140 S0", last)
 
     def test_set_job_raising_after_preamble_queued_sends_safe_stop(self):
         pr, pl = self.setup_cold(); pr.set_job_error = RuntimeError("boom")
@@ -635,13 +631,10 @@ class AssistedResume(Base):
         self.assertIn("M109 S200", flat); self.assertEqual(pr.events[-1][1][-3:], ["M104 S0", "M140 S0", "M107"])
 
     def test_unreadable_start_script_and_bed_fail_closed(self):
-        pr, pl = self.setup_cold()
-        pl2 = type(pl); real = pl2._start_script
-        import octoprint.settings as os_
-        with mock.patch.object(os_, "settings", side_effect=RuntimeError("x")):
-            self.assertTrue(real(pl))
-        pl._printer_profile_manager = mock.Mock(); pl._printer_profile_manager.get_current_or_default.side_effect = RuntimeError("x")
-        self.assertIsNone(type(pl)._bed(pl))
+        for name in ("_start_script", "_bed"):
+            pr, pl = self.setup_cold(); setattr(pl, name, mock.Mock(side_effect=RuntimeError("x"))); self.go(pl)
+            self.assertFalse(pl._last_result["ok"]); self.assertIsNone(pl._plan)
+            self.assertEqual(pr.set_job_calls, []); self.assertFalse(pl._resume_lock.locked())
 
     def test_assisted_plan_is_never_auto_confirmed(self):
         pr, pl = self.setup_cold(auto_confirm=True); self.go(pl, confirm=False)
@@ -649,7 +642,7 @@ class AssistedResume(Base):
 
     def test_confirm_without_acknowledge_is_refused_and_plan_survives(self):
         pr, pl = self.setup_cold(); self.go(pl, confirm=False); tok = pl._plan["token"]
-        self.assertTrue(pl._resume_lock.acquire(blocking=False)); pl._guarded(pl._execute, tok)          # ack defaults to False
+        self.assertTrue(pl._resume_lock.acquire(blocking=False)); pl._guarded(pl._execute, tok)
         self.assertFalse(pl._last_result["ok"]); self.assertIn("acknowledge", pl._last_result["reason"])
         self.assertEqual(pr.set_job_calls, []); self.assertIsNotNone(pl._plan)
 
@@ -661,7 +654,7 @@ class AssistedResume(Base):
                 perm.PRINT.can.return_value = True; r = pl.on_api_command("confirm", data)
                 return r, th
         r, th = call({"token": tok}); self.assertEqual(r.status_code, 400); th.assert_not_called(); self.assertFalse(pl._resume_lock.locked())
-        r, th = call({"token": tok, "acknowledge": "yes"}); self.assertEqual(r.status_code, 400)       # must be boolean true
+        r, th = call({"token": tok, "acknowledge": "yes"}); self.assertEqual(r.status_code, 400)
         pl._resume_lock.release() if pl._resume_lock.locked() else None
         r, th = call({"token": tok, "acknowledge": True}); th.assert_called(); self.assertTrue(pl._resume_lock.locked())
 
@@ -671,7 +664,7 @@ class AssistedResume(Base):
         self.assertTrue(pl._resume_lock.acquire(blocking=False)); pl._guarded(pl._execute, tok, True)
         self.assertTrue(pl._last_result["ok"], pl._last_result)
         kinds = [k for k, _ in pr.events if k in ("commands", "set_job")]
-        self.assertEqual(kinds[-2:], ["commands", "set_job"])                                           # preamble first, then the job
+        self.assertEqual(kinds[-2:], ["commands", "set_job"])
         sent = [v for k, v in pr.events if k == "commands" and "M109 S200" in v][0]
         self.assertEqual(sent, pre); self.assertEqual(pr.set_job_calls[-1][1], pl._last_result["pos"])
 
@@ -681,7 +674,7 @@ class AssistedResume(Base):
 
     def test_heaters_may_not_change_under_a_non_reheat_plan_but_cold_is_fine_for_reheat(self):
         pr, pl = self.setup_cold(); self.go(pl, confirm=False)
-        pr.replies = ["X:20.00 Y:20.00 Z:0.20 E:3.00 Count X:0", "ok T:150.0 /0.0 B:20.0 /0.0 @:0"]     # still cold-ish: allowed
+        pr.replies = ["X:20.00 Y:20.00 Z:0.20 E:3.00 Count X:0", "ok T:150.0 /0.0 B:20.0 /0.0 @:0"]
         self.assertTrue(pl._resume_lock.acquire(blocking=False)); pl._guarded(pl._execute, pl._plan["token"], True)
         self.assertTrue(pl._last_result["ok"], pl._last_result)
 
@@ -713,7 +706,7 @@ class AssistedResume(Base):
         pr = Printer(replies=GOOD); pl = self.plugin(pr); self.make_journal(pl)
         pl._start_script = lambda: "G28\n"
         self.go(pl); self.assertFalse(pl._last_result["ok"]); self.assertIn("beforePrintStarted", pl._last_result["reason"]); self.assertEqual(pr.set_job_calls, [])
-        self.assertIsNone(pl._plan); self.assertNotIn("appeared", pl._last_result["reason"])       # refused while planning, not only at start
+        self.assertIsNone(pl._plan); self.assertNotIn("appeared", pl._last_result["reason"])
 
     def test_script_appearing_between_plan_and_confirm_blocks_start(self):
         pr = Printer(replies=GOOD); pl = self.plugin(pr); self.make_journal(pl); self.go(pl, confirm=False)
@@ -724,7 +717,7 @@ class AssistedResume(Base):
     def test_start_script_detection_ignores_comments_and_blank_lines(self):
         pl = self.plugin()
         fake = mock.Mock(); fake.return_value.loadScript.return_value = "; just a note\n\n   \n"
-        with mock.patch.dict(sys.modules, {"octoprint.settings": mock.Mock(settings=fake)}):
+        with mock.patch.object(m, "octoprint_settings", fake):
             real = m.CrashResumePlugin._start_script(pl); self.assertIsNone(real)
             fake.return_value.loadScript.return_value = "; note\nG28 ; home\n"; self.assertIn("G28", m.CrashResumePlugin._start_script(pl))
             fake.return_value.loadScript.return_value = None; self.assertIsNone(m.CrashResumePlugin._start_script(pl))
@@ -743,7 +736,7 @@ class AssistedResume(Base):
                     return b"Error:Line Number is not Last Line Number+1, Last Line: 106\nResend: 107\nok\n" if s.w else b""
                 def close(s): pass
             return Ser()
-        with mock.patch.dict(sys.modules, {"serial": mock.Mock(Serial=serial_factory)}):
+        with mock.patch.object(m, "serial", mock.Mock(Serial=serial_factory)):
             pl._startup_probe()
         self.assertEqual(opened, [115200, 250000]); self.assertEqual(pl._startup_probe_result["baud"], 250000)
         self.assertEqual(pl._startup_probe_result["n"], 106); self.assertEqual(pl._probe_state, "done")

@@ -1,4 +1,3 @@
-/* Sidebar panel for Crash Resume. All decisions are made by the plugin's API; this only shows them. */
 $(function () {
     function CrashResumeViewModel(parameters) {
         var self = this;
@@ -14,7 +13,7 @@ $(function () {
         self.secondsLeft = ko.observable(0);
         self.timer = null;
         self.expiresAt = 0;
-        self.asked = false; // show a refusal only if this page asked for it, not one from an earlier print
+        self.asked = false;
 
         self.name = ko.pureComputed(function () {
             return self.pending() ? self.pending().name : "";
@@ -146,7 +145,6 @@ $(function () {
         };
 
         self.onStartupComplete = self.onServerReconnect = self.onUserPermissionsChanged = self.refresh;
-        // the plugin handles these events too: give it a moment first
         self.onEventConnected = self.onEventDisconnected = function () {
             self.schedule(1500);
         };

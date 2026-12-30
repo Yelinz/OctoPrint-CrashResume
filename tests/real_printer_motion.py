@@ -98,7 +98,7 @@ def make_gcode():
             y += 5; d = -d
         L += ["G1 Z60 F600", "G1 X5 Y170 F3000", "M84", "M118 SDONE"]
         return "\n".join(L) + "\n"
-    x0 = 2 + 8 * SLOT                                   # intro line column, one per test so nothing overlaps
+    x0 = 2 + 8 * SLOT
     cx, cy, half = 100 + 35 * SLOT, 100, 12.5
     L += ["M201 X500.00 Y500.00 Z100.00 E5000.00", "M203 X500.00 Y500.00 Z20.00 E50.00", "M204 P500.00 R1000.00 T500.00",
           "M205 X8.00 Y8.00 Z0.40 E5.00", "M220 S100", "M221 S100", "G90", "M83",
@@ -145,7 +145,7 @@ try:
     req("/api/files/local", "POST", files=gcode.encode())
     print("start:", req("/api/files/local/t.gcode", "POST", {"command": "select", "print": True}), flush=True)
     t0 = time.time(); last = -1
-    while True:                                          # kill once the job reaches KILL of its bytes
+    while True:
         j = req("/api/job"); c = (j.get("progress") or {}).get("completion"); st = j.get("state", "")
         if c is not None and int(c) // 10 != last: last = int(c) // 10; print("  %s %.0f%%  hotend/bed target seen in log" % (st, c), flush=True)
         if c is not None and c / 100.0 >= KILL: break

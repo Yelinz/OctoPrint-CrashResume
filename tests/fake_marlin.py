@@ -27,10 +27,10 @@ class FakeMarlin:
         self.hot = 0.0
         self.bed = 0.0
         self.last_n = 0
-        self.executed = []          # every non-host-injected command, in execution order
+        self.executed = []
         self.stepper_timeout = 120
         self.alive = True
-        self.idle_timeout = idle_timeout      # models HOTEND_IDLE_TIMEOUT: heaters off after this long without motion
+        self.idle_timeout = idle_timeout
         self.last_motion = time.time()
         self.heaters_timed_out = 0
         self.lock = threading.Lock()
@@ -85,9 +85,8 @@ class FakeMarlin:
         else:
             body = line
         body = body.split(";", 1)[0].strip()
-        self.slots.acquire()          # ring full -> stop reading (host stalls, like Marlin)
+        self.slots.acquire()
         self.q.put((n, body))
-        # ack once queued
         self._send("ok N%d P%d B%d" % (n if n is not None else self.last_n, 15, 3) if n is not None else "ok")
 
     def _exec(self):

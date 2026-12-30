@@ -80,8 +80,6 @@ try:
     time.sleep(3)
     print("plugin status after first start:", {k: v for k, v in req("/api/plugin/crashresume").items() if k in ("probe", "pending", "status", "state")})
     print("connected:", connect()["current"]["state"])
-    # The plugin only resumes if M114 agrees with where the gcode says the head is, so the job must start from the
-    # printer's REAL position. A move to the position it is already at does not move anything.
     req("/api/printer/command", "POST", {"command": "M114"}); time.sleep(2)
     pos = re.findall(r"<<< X:(-?[\d.]+) Y:(-?[\d.]+) Z:(-?[\d.]+) E:(-?[\d.]+)", serial_log())
     if not pos: raise SystemExit("could not read the printer position from the serial log")
@@ -94,7 +92,7 @@ try:
     print("M118 lines sent before kill:", sent_before)
     p.send_signal(signal.SIGKILL); p.wait()
     time.sleep(GAP)
-    p = start()                       # NOT connected: the startup probe needs the free port
+    p = start()
     pst = {}
     for _ in range(40):
         pst = req("/api/plugin/crashresume"); pr = pst.get("probe") or {}

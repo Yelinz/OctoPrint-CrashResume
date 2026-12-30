@@ -55,7 +55,7 @@ class Parser(unittest.TestCase):
         s = core.Sim()
         for l in ["M600", "G28", "G10", "M486 S1", "M486 A\"x\"", "M486 P1", "G99", "M9999", "G21"]:
             s.apply(l)
-        self.assertEqual(s.barriers, 4)   # M600 G28 G10 M486 P1; labelling forms are not barriers
+        self.assertEqual(s.barriers, 4)
         self.assertEqual(s.unknown, {"G99", "M9999"})
 
 
@@ -81,7 +81,7 @@ class Decide(unittest.TestCase):
         return jr, st, unk
 
     def test_picks_executed_line(self):
-        jr, st, unk = self.journal(8)         # sent 8 lines; printer is at X20 Y20 E3 (line 7; line 8 is a fan command)
+        jr, st, unk = self.journal(8)
         r = core.decide(jr, (20, 20, .2, 3.0), TEMPS_OK, st, unknown=unk)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["lineno"], 7)
@@ -103,10 +103,10 @@ class Decide(unittest.TestCase):
         self.ends, p = [], 0
         for l in text.splitlines(True):
             p += len(l.encode()); self.ends.append(p)
-        jr, st, unk = self.journal(8)   # M600 sits between the matched line 6 and last sent line 8
+        jr, st, unk = self.journal(8)
         r = core.decide(jr, (20, 20, .2, 3.0), TEMPS_OK, st, unknown=unk)
         self.assertFalse(r["ok"]); self.assertIn("must not be replayed", r["reason"])
-        jr, st, unk = self.journal(12)  # printer at the end; M600 is far behind the matched line
+        jr, st, unk = self.journal(12)
         r = core.decide(jr, (30, 30, .4, 8.0), TEMPS_OK, st, unknown=unk)
         self.assertTrue(r["ok"], r)
 
@@ -114,13 +114,13 @@ class Decide(unittest.TestCase):
         jr, st, unk = self.journal(8)
         pos = (20, 20, .2, 3.0)
         self.assertFalse(core.decide(jr, (99, 99, 9, 9), TEMPS_OK, st)["ok"])
-        self.assertFalse(core.decide(jr, pos, None, st)["ok"])                       # no M105
-        self.assertFalse(core.decide(jr, None, TEMPS_OK, st)["ok"])                  # no M114
-        self.assertFalse(core.decide(jr, pos, (199, 0, 59, 60), st)["ok"])           # hotend target off
-        self.assertFalse(core.decide(jr, pos, (199, 200, 59, 0), st)["ok"])          # bed target off
-        self.assertFalse(core.decide(jr, pos, (120, 200, 59, 60), st)["ok"])         # hotend cooled
-        self.assertFalse(core.decide(jr, pos, (199.5, 200, 20, 60), st)["ok"])       # bed cooled
-        self.assertFalse(core.decide(jr, pos, TEMPS_OK, st, unknown={"G99"})["ok"])  # unknown cmd
+        self.assertFalse(core.decide(jr, pos, None, st)["ok"])
+        self.assertFalse(core.decide(jr, None, TEMPS_OK, st)["ok"])
+        self.assertFalse(core.decide(jr, pos, (199, 0, 59, 60), st)["ok"])
+        self.assertFalse(core.decide(jr, pos, (199, 200, 59, 0), st)["ok"])
+        self.assertFalse(core.decide(jr, pos, (120, 200, 59, 60), st)["ok"])
+        self.assertFalse(core.decide(jr, pos, (199.5, 200, 20, 60), st)["ok"])
+        self.assertFalse(core.decide(jr, pos, TEMPS_OK, st, unknown={"G99"})["ok"])
         r = core.decide(jr, pos, TEMPS_OK, st, max_gap=10, now=jr["last_ts"] + 60)
         self.assertFalse(r["ok"]); self.assertIn("stood still", r["reason"])
 
@@ -129,10 +129,10 @@ class JournalFiles(unittest.TestCase):
     def test_torn_record_then_append_end(self):
         d = tempfile.mkdtemp(); jp = os.path.join(d, "1.jsonl")
         j = core.Journal(jp); j.write(t="h", name="x"); j.write(t="s", l=1, p=5); j.close()
-        with open(jp, "a") as fh: fh.write('{"t":"s","l":2,"p"')      # torn, no newline
+        with open(jp, "a") as fh: fh.write('{"t":"s","l":2,"p"')
         self.assertEqual(core.read_journal(jp)["sent"], [(1, 5)])
         self.assertIsNotNone(core.find_unfinished(d))
-        core.append_record(jp, t="e", why="discarded")                 # must not be swallowed
+        core.append_record(jp, t="e", why="discarded")
         self.assertIsNone(core.find_unfinished(d))
 
     def test_tail_read_of_large_journal(self):
@@ -159,12 +159,12 @@ class ProbeMapping(unittest.TestCase):
         j.close(); return core.read_journal(jp)
 
     def test_stale_small_n_does_not_map_into_the_start_gcode(self):
-        jr = self.long_journal()                      # N 1..20000, > 16 KB so head and tail are separate
+        jr = self.long_journal()
         self.assertGreater(len(jr["sent_n"]), 100); self.assertLess(len(jr["sent_n"]), 20000)
-        self.assertIsNone(core.probe_target(jr, 37))        # handshake-reset value
-        self.assertIsNone(core.probe_target(jr, 5000))      # falls in the gap between head and tail
+        self.assertIsNone(core.probe_target(jr, 37))
+        self.assertIsNone(core.probe_target(jr, 5000))
         self.assertEqual(core.probe_target(jr, 20000)[0], 20000)
-        self.assertEqual(core.probe_target(jr, 20002)[0], 20000)   # numbered non-file commands after the last file line
+        self.assertEqual(core.probe_target(jr, 20002)[0], 20000)
         self.assertIsNone(core.probe_target(jr, 20010))
 
     def test_restarted_n_or_unnumbered_lines_disable_probe(self):
@@ -172,7 +172,7 @@ class ProbeMapping(unittest.TestCase):
         base = dict(sent_n=[(5, 1, 10), (None, 2, 20)]); self.assertIsNone(core.probe_target(base, 5))
 
     def test_last_line_needs_full_line_and_ignores_text_before_write(self):
-        self.assertIsNone(core.parse_last_line("Last Line: 12"))               # half a reply
+        self.assertIsNone(core.parse_last_line("Last Line: 12"))
         self.assertEqual(core.parse_last_line("Last Line: 1234\n"), 1234)
         chunks = [b"Error:x, Last Line: 777\n", b"", b"Error:Line Number is not Last Line Number+1, Last Line: 12", b"34\nResend: 1235\nok\n"]
         class Ser:
@@ -182,7 +182,7 @@ class ProbeMapping(unittest.TestCase):
             def read(s, n): return chunks.pop(0) if chunks and (s.w or len(chunks) == 4) else b""
             def close(s): pass
         r = core.probe_serial(lambda: Ser(), timeout=3)
-        self.assertEqual(r["n"], 1234)       # stale 777 (before the write) ignored, split read reassembled
+        self.assertEqual(r["n"], 1234)
 
     def test_reset_banner_variants(self):
         for banner in (b"start\n", b"\x00\xffstart\n"):
@@ -206,7 +206,7 @@ class Round3Core(unittest.TestCase):
         s = core.Sim()
         for l in ["M109 R190", "M190 R50", "\ufeffG1 X5", "M84 S600", "M18", "M83", "G1 E1", "G1 E-0.5", "G1 E0.5"]: s.apply(l)
         self.assertEqual((s.hotend, s.bed, s.pos["X"]), (190, 50, 5)); self.assertEqual(s.barriers, 2)
-        self.assertAlmostEqual(s.ext, 1.5)       # positive extrusion only (1 + 0.5), the retract is not subtracted
+        self.assertAlmostEqual(s.ext, 1.5)
 
     def test_fingerprint_detects_invalid_utf8(self):
         d = tempfile.mkdtemp(); a, b = os.path.join(d, "a"), os.path.join(d, "b")
@@ -228,20 +228,20 @@ class Round3Core(unittest.TestCase):
 
     def test_extrusion_loop_back_to_start_is_refused(self):
         text = "G90\nM83\nM104 S200\nM140 S60\nG1 X10 Y10 Z0.2\nG1 X20 Y10 E1\nG1 X20 Y20 E1\nG1 X10 Y20 E1\nG1 X10 Y10 E-3\n"
-        r, _ = self._run(text, 9, (10, 10, .2, 0.0))        # loop returns to the start with net E 0 (3 extruded, 3 retracted)
+        r, _ = self._run(text, 9, (10, 10, .2, 0.0))
         self.assertFalse(r["ok"]); self.assertIn("extrusion happens", r["reason"])
 
     def test_next_unjournalled_line_is_a_position_candidate(self):
         text = "G90\nM83\nM104 S200\nM140 S60\nG1 X10 Y10 Z0.2\nG1 X20 Y10 E1\nM600\nG1 X30 Y10 E1\n"
-        r, _ = self._run(text, 6, (20, 10, .2, 1.0), next_pos=True)   # journal ends before M600; printer already ran it
+        r, _ = self._run(text, 6, (20, 10, .2, 1.0), next_pos=True)
         self.assertFalse(r["ok"]); self.assertIn("must not be replayed", r["reason"])
         r, ends = self._run(text, 6, (30, 10, .2, 2.0), next_pos=False)
-        self.assertFalse(r["ok"])                                       # moved on past the journal: no candidate matches
+        self.assertFalse(r["ok"])
         r, ends = self._run(text.replace("M600\n", "M106 S255\n"), 6, (20, 10, .2, 1.0), next_pos=True)
-        self.assertTrue(r["ok"], r)                                     # harmless next line: replaying is fine
+        self.assertTrue(r["ok"], r)
         text2 = "G90\nM83\nM104 S200\nM140 S60\nG1 X10 Y10 Z0.2\nG1 X20 Y10 E1\nG1 X30 Y10 E1\n"
-        r, _ = self._run(text2, 6, (20, 10, .2, 1.0), next_pos=True)   # the next line is an extruding move the printer did NOT run
-        self.assertTrue(r["ok"], r)                                     # it must not count as extrusion in the replay span
+        r, _ = self._run(text2, 6, (20, 10, .2, 1.0), next_pos=True)
+        self.assertTrue(r["ok"], r)
 
 
 class Round4Core(unittest.TestCase):
@@ -260,7 +260,7 @@ class Round4Core(unittest.TestCase):
         jr = dict(header={}, sent=[(i + 1, e) for i, e in enumerate(ends[:6])], sent_n=[(100 + i, i + 1, e) for i, e in enumerate(ends[:6])],
                   last_ts=time.time(), next_pos=ends[6])
         st, _ = core.simulate_candidates(gc, ends)
-        r = core.decide(jr, (20, 10, .2, 1.02), TEMPS_OK, st, probe=dict(n=106, reset=False))     # tiny extrusion line may or may not have run
+        r = core.decide(jr, (20, 10, .2, 1.02), TEMPS_OK, st, probe=dict(n=106, reset=False))
         self.assertFalse(r["ok"]); self.assertIn("one line behind", r["reason"])
 
 
@@ -276,10 +276,10 @@ class Assisted(unittest.TestCase):
         sm = self.sim("M83\nG1 X10 Y10 E1")
         self.assertEqual(sm.ret, 0.0)
         sm.apply("G1 E-.8"); self.assertAlmostEqual(sm.ret, -0.8)
-        sm.apply("G1 X20 Y20"); self.assertAlmostEqual(sm.ret, -0.8)      # a travel keeps it retracted
+        sm.apply("G1 X20 Y20"); self.assertAlmostEqual(sm.ret, -0.8)
         sm.apply("G1 E.8"); self.assertAlmostEqual(sm.ret, 0.0)
-        sm.apply("G1 E-.8"); sm.apply("G1 X30 E1"); self.assertEqual(sm.ret, 0.0)   # printing move: primed
-        sm.apply("G1 X40 E-.5"); self.assertAlmostEqual(sm.ret, -0.5)       # wipe-retract while moving
+        sm.apply("G1 E-.8"); sm.apply("G1 X30 E1"); self.assertEqual(sm.ret, 0.0)
+        sm.apply("G1 X40 E-.5"); self.assertAlmostEqual(sm.ret, -0.5)
 
     def test_accel_and_jerk_keep_last_line_per_signature(self):
         sm = self.sim("M204 P500 R1000 T500\nM204 S300\nM204 S500 ; c\nM205 X8 Y8\nM205 X5 Y5\nM73 P5 R9")
@@ -307,11 +307,11 @@ class Assisted(unittest.TestCase):
     def test_scan_refuses_out_of_range_ambiguous_and_barriers(self):
         obs = (40.0, 10.0, 1.0, 31.0)
         self.assertIn("fits no line", self.scan(self.WALK, 10, obs, ahead=5)[2]["reason"])
-        twice = self.WALK[:34] + ["G1 X80", "G1 X40"] + self.WALK[34:]          # same X Y Z E twice
+        twice = self.WALK[:34] + ["G1 X80", "G1 X40"] + self.WALK[34:]
         self.assertIn("more than one", self.scan(twice, 10, obs)[2]["reason"])
-        close = self.WALK[:34] + ["G1 X80 E0.1", "G1 X40"] + self.WALK[34:]     # E differs by only 0.1
+        close = self.WALK[:34] + ["G1 X80 E0.1", "G1 X40"] + self.WALK[34:]
         self.assertIn("more than one", self.scan(close, 10, obs)[2]["reason"])
-        for at in (20, 34):                                                     # before the match, or right after it
+        for at in (20, 34):
             w = self.WALK[:at] + ["M600"] + self.WALK[at:]
             self.assertIn("must not be replayed", self.scan(w, 10, obs)[2]["reason"])
         self.assertIn("does not know", self.scan(self.WALK[:20] + ["G5 X1"] + self.WALK[20:], 10, obs)[2]["reason"])
@@ -331,18 +331,18 @@ class Assisted(unittest.TestCase):
         write(gc, head + "G3 X120 Y100 I10 J0 E1\n" + "G1 X150 Y100 E1\n")
         a = core.survey(gc, len(head) + len("G3 X120 Y100 I10 J0 E1\n"))
         self.assertAlmostEqual(a["ymin"], 10, places=3)
-        self.assertAlmostEqual(a["tall"][2], 90, delta=0.1)            # counter-clockwise half circle bulges to Y90
-        self.assertAlmostEqual(a["tall"][1], 120, places=3)            # the move after `upto` is not standing there yet ...
-        self.assertIn((140, 100), a["cells"])                          # ... but the purge line must still keep off it
+        self.assertAlmostEqual(a["tall"][2], 90, delta=0.1)
+        self.assertAlmostEqual(a["tall"][1], 120, places=3)
+        self.assertIn((140, 100), a["cells"])
         self.assertIn((2, 100), a["cells"])
-        self.assertGreater(a["tall"][0], 90)                           # the 0.28 mm intro line is not "tall"
+        self.assertGreater(a["tall"][0], 90)
 
     def test_choose_strip_keeps_head_and_file_clear(self):
         bed = (220.0, 220.0, 250.0)
         part = (90, 150, 60, 160)
         a = self.area(part, (2, 3, 10, 190), tall=part)
         s = core.choose_strip(a, bed, 10.0, 20.0)
-        self.assertEqual(s[0][0], 7.0)                                 # left: farther from the part than the right side
+        self.assertEqual(s[0][0], 7.0)
         for h, area, why in ((25.1, a, "beam"), (10.0, self.area((40, 180, 40, 180), tall=(40, 180, 40, 180)), "shroud"),
                              (10.0, self.area((0, 220, 0, 220)), "no free bed"), (10.0, dict(xmin=1, xmax=2), "no survey")):
             self.assertIsNone(core.choose_strip(area, bed, h, 20.0), why)
@@ -383,10 +383,10 @@ class Assisted(unittest.TestCase):
                 moved = ((sim.pos["X"] - before["X"]) ** 2 + (sim.pos["Y"] - before["Y"]) ** 2) ** 0.5
                 if min(sim.pos["Z"], before["Z"]) < 10.0:
                     low.append((sim.pos["X"], sim.pos["Y"]))
-                if d > 0 and moved > 0:                                 # filament speed never above purge_feed
+                if d > 0 and moved > 0:
                     self.assertLessEqual(d / (moved / p["F"]), 50 + 0.01)
         self.assertAlmostEqual(e, 20.0, places=3)
-        self.assertTrue(low and all(x < 40 for x, _ in low))            # below the part top only on the strip
+        self.assertTrue(low and all(x < 40 for x, _ in low))
         self.assertEqual([round(sim.pos[k], 3) for k in "XYZ"], [100.0, 100.0, 10.0])
         off = core.build_preamble(st, (100.0, 100.0, 10.0, 12.0), a, purge_line=False)
         self.assertIsNone(off["strip"]); self.assertIn("G4 P3000", off["lines"])
@@ -395,15 +395,15 @@ class Assisted(unittest.TestCase):
         d = tempfile.mkdtemp(); gc = os.path.join(d, "a.gcode")
         write(gc, "M83\nG1 X200 Y200\nG1 X20 Y30 Z.2\nG1 X50 Y30 E1\nG1 X50 Y80 E1\nG1 X5 Y5\n")
         e = core.file_extent(gc)
-        self.assertEqual((e["xmin"], e["xmax"], e["ymin"], e["ymax"]), (20, 50, 30, 80))   # travel excluded; a printed line starts where the head was
+        self.assertEqual((e["xmin"], e["xmax"], e["ymin"], e["ymax"]), (20, 50, 30, 80))
         write(gc, "G1 X5 Y5\n"); self.assertIsNone(core.file_extent(gc))
 
     def test_park_prefers_right_then_other_sides_and_can_fail(self):
         bed = (220, 220, 250)
         self.assertEqual(core.choose_park(dict(xmin=20, xmax=100, ymin=20, ymax=100), bed)[:2], (110, 60))
-        self.assertEqual(core.choose_park(dict(xmin=30, xmax=214, ymin=20, ymax=100), bed)[:2], (20, 60))    # right side full -> left
-        self.assertEqual(core.choose_park(dict(xmin=10, xmax=214, ymin=30, ymax=100), bed)[:2], (112, 20))   # -> front
-        self.assertIsNone(core.choose_park(dict(xmin=6, xmax=214, ymin=6, ymax=214), bed))                   # part fills the bed
+        self.assertEqual(core.choose_park(dict(xmin=30, xmax=214, ymin=20, ymax=100), bed)[:2], (20, 60))
+        self.assertEqual(core.choose_park(dict(xmin=10, xmax=214, ymin=30, ymax=100), bed)[:2], (112, 20))
+        self.assertIsNone(core.choose_park(dict(xmin=6, xmax=214, ymin=6, ymax=214), bed))
 
     def state(self, **kw):
         st = dict(xyze=(50.0, 60.0, 33.0, 12.0), abs_xyz=True, abs_e=False, hotend=210.0, bed=50.0, fan=255.0, flow=100.0,
@@ -416,22 +416,22 @@ class Assisted(unittest.TestCase):
         r = core.build_preamble(self.state(), (50.0, 60.0, 33.0, 12.0), self.EXT)
         L = r["lines"]
         self.assertEqual(L[0], "M73 P77 R214")
-        self.assertLess(L.index("G1 Z15.00 F240"), L.index("M140 S50"))                  # lift before anything heats
-        self.assertLess(L.index("G1 X110.000 Y60.000 F6000"), L.index("M140 S50"))       # park (cold) BEFORE heating: no ooze on the part
-        self.assertLess(L.index("M190 S50"), L.index("M104 S210"))                       # bed first, nozzle still cold (idle timer)
-        self.assertGreater(L.index("M140 S50", L.index("M109 S210")), L.index("M109 S210"))   # bed target re-asserted after M109
-        self.assertLess(L.index("M109 S210"), L.index("G1 E20 F150"))                    # purge only when hot
-        self.assertLess(L.index("G1 E20 F150"), L.index("G1 Z33.000 F240"))              # purge before lowering back
-        self.assertEqual(L[L.index("G1 Z33.000 F240") + 1], "G1 E0.8 F1200")             # unretract (file state: primed)
-        self.assertTrue(any(l.startswith("G1 X110.000 Y60.000") for l in L))             # parked 10 mm beside the part
+        self.assertLess(L.index("G1 Z15.00 F240"), L.index("M140 S50"))
+        self.assertLess(L.index("G1 X110.000 Y60.000 F6000"), L.index("M140 S50"))
+        self.assertLess(L.index("M190 S50"), L.index("M104 S210"))
+        self.assertGreater(L.index("M140 S50", L.index("M109 S210")), L.index("M109 S210"))
+        self.assertLess(L.index("M109 S210"), L.index("G1 E20 F150"))
+        self.assertLess(L.index("G1 E20 F150"), L.index("G1 Z33.000 F240"))
+        self.assertEqual(L[L.index("G1 Z33.000 F240") + 1], "G1 E0.8 F1200")
+        self.assertTrue(any(l.startswith("G1 X110.000 Y60.000") for l in L))
         self.assertIn("M106 S255", L); self.assertIn("M204 S300", L); self.assertIn("G1 F1200", L)
         self.assertFalse(any(l.startswith(("G28", "G29")) for l in L))
         self.assertEqual(r["park"][:2], (110.0, 60.0))
 
     def test_preamble_respects_a_retracted_file_state(self):
         L = core.build_preamble(self.state(ret=-1.2), (50, 60, 33, 12), self.EXT)["lines"]
-        self.assertIn("G1 E-1.2 F1200", L)                                              # retract by what the file expects ...
-        self.assertNotIn("G1 E1.2 F1200", L)                                            # ... and stay retracted
+        self.assertIn("G1 E-1.2 F1200", L)
+        self.assertNotIn("G1 E1.2 F1200", L)
 
     def test_preamble_restores_absolute_extruder_and_relative_xyz(self):
         L = core.build_preamble(self.state(abs_e=True, abs_xyz=False), (50, 60, 33, 12), self.EXT)["lines"]
@@ -444,11 +444,10 @@ class Assisted(unittest.TestCase):
 
     def test_preamble_refuses_when_unsafe(self):
         with self.assertRaises(ValueError): core.build_preamble(self.state(), (50, 60, 33, 12), dict(xmin=6, xmax=214, ymin=6, ymax=214, zmax=9))
-        with self.assertRaises(ValueError): core.build_preamble(self.state(), (50, 60, 33, 12), None)                      # unknown part location
-        with self.assertRaises(ValueError): core.build_preamble(self.state(), (50, 60, 249.5, 12), self.EXT)               # cannot lift
-        with self.assertRaises(ValueError): core.build_preamble(self.state(), (50, 60, 240.0, 12), self.EXT)               # 255 mm travel needed on a 250 mm printer: refuse, never clip the lift
+        with self.assertRaises(ValueError): core.build_preamble(self.state(), (50, 60, 33, 12), None)
+        with self.assertRaises(ValueError): core.build_preamble(self.state(), (50, 60, 249.5, 12), self.EXT)
+        with self.assertRaises(ValueError): core.build_preamble(self.state(), (50, 60, 240.0, 12), self.EXT)
 
-    # -- an independent, Marlin-faithful model of what the preamble does to the machine (NOT core.Sim)
     class Marlin:
         def __init__(self, rel_xyz, rel_e, e):
             self.rel_xyz, self.rel_e, self.e, self.pushed = rel_xyz, rel_e, e, []
@@ -456,7 +455,7 @@ class Assisted(unittest.TestCase):
             w = line.split(";")[0].split()
             if not w: return
             c = w[0]; v = {t[0]: float(t[1:]) for t in w[1:] if len(t) > 1 and t[0] in "XYZEFSP"}
-            if c == "G90": self.rel_xyz = self.rel_e = False        # G90/G91 ALSO switch the extruder (Marlin gcode.h)
+            if c == "G90": self.rel_xyz = self.rel_e = False
             elif c == "G91": self.rel_xyz = self.rel_e = True
             elif c == "M82": self.rel_e = False
             elif c == "M83": self.rel_e = True
@@ -471,14 +470,14 @@ class Assisted(unittest.TestCase):
         for abs_e, abs_xyz, start_rel, ret in itertools.product((False, True), (True, False), (False, True), (0.0, -1.2)):
             st = self.state(abs_e=abs_e, abs_xyz=abs_xyz, ret=ret, retract_len=0.8, xyze=(50.0, 60.0, 33.0, 12.0))
             r = core.build_preamble(st, (50, 60, 33.0, 12.0), self.EXT)
-            m = self.Marlin(start_rel, start_rel, 163.18)         # whatever the printer was left in, with a big E register
+            m = self.Marlin(start_rel, start_rel, 163.18)
             for l in r["lines"]: m.run(l)
             tag = (abs_e, abs_xyz, start_rel, ret)
-            self.assertEqual(m.rel_e, not abs_e, tag)             # extruder mode = the file's
+            self.assertEqual(m.rel_e, not abs_e, tag)
             self.assertEqual(m.rel_xyz, not abs_xyz, tag)
-            if abs_e: self.assertAlmostEqual(m.e, 12.0, msg=str(tag))     # register consistent with the file's absolute E
-            self.assertLessEqual(max(abs(d) for d in m.pushed), 20.0 + 1e-9, tag)   # no -236 mm style jumps
-            want = 20.0 - (1.2 if ret < 0 else 0.0)               # purge, minus what the file expects to stay retracted
+            if abs_e: self.assertAlmostEqual(m.e, 12.0, msg=str(tag))
+            self.assertLessEqual(max(abs(d) for d in m.pushed), 20.0 + 1e-9, tag)
+            want = 20.0 - (1.2 if ret < 0 else 0.0)
             self.assertAlmostEqual(sum(m.pushed), want, msg=str(tag))
 
     def test_g92_e_keeps_precision_and_big_retraction_refuses_and_zero_purge_still_parks(self):
@@ -487,8 +486,8 @@ class Assisted(unittest.TestCase):
         with self.assertRaises(ValueError): core.build_preamble(self.state(ret=-9.0), (50, 60, 33.0, 12), self.EXT)
         r = core.build_preamble(self.state(), (50, 60, 33.0, 12), self.EXT, purge=0)
         L = r["lines"]
-        self.assertLess(L.index("G1 X110.000 Y60.000 F6000"), L.index("M104 S210"))     # parked before heating
-        self.assertFalse(any(l.startswith("G1 E") for l in L))                          # and no extruder moves at all
+        self.assertLess(L.index("G1 X110.000 Y60.000 F6000"), L.index("M104 S210"))
+        self.assertFalse(any(l.startswith("G1 E") for l in L))
 
     def test_preamble_unretract_uses_the_files_retract_length_and_aux_fan_off_is_ignored(self):
         r = core.build_preamble(self.state(retract_len=1.5), (50, 60, 33.0, 12), self.EXT)
@@ -496,14 +495,14 @@ class Assisted(unittest.TestCase):
         sm = self.sim("M106 S200\nM107 P1"); self.assertEqual(sm.state()["fan"], 200.0)
 
     def test_lift_clears_the_tallest_thing_printed_not_just_the_nozzle(self):
-        r = core.build_preamble(self.state(zext=60.0), (50, 60, 10.0, 12), self.EXT)     # e.g. sequential printing: object 1 is 60 mm tall
+        r = core.build_preamble(self.state(zext=60.0), (50, 60, 10.0, 12), self.EXT)
         self.assertIn("G1 Z65.00 F240", r["lines"]); self.assertAlmostEqual(r["lift"], 65.0)
         with self.assertRaises(ValueError): core.build_preamble(self.state(zext=240.0), (50, 60, 10.0, 12), self.EXT)
 
     def test_sim_tracks_tallest_extrusion_retract_length_and_ignores_aux_fans(self):
         sm = self.sim("M83\nM106 S255\nM106 P3 S200\nG1 X5 Y5 Z0.2\nG1 X10 Y5 E1\nG1 E-1.5\nG1 Z5\nG1 X20 Y5\nG1 X30 Y5 Z2.0 E1\nG1 E-.8")
         st = sm.state()
-        self.assertEqual(st["fan"], 255.0)                        # P3 is the board fan, not the part fan
+        self.assertEqual(st["fan"], 255.0)
         self.assertAlmostEqual(st["zext"], 2.0); self.assertAlmostEqual(st["retract_len"], 1.5)
 
     def _decide(self, observed_temps, assist, gap=1000, observed=None, probe=None):
@@ -523,7 +522,7 @@ class Assisted(unittest.TestCase):
         self.assertTrue(r["ok"], r); self.assertEqual(len(r["warnings"]), 1); self.assertIn("stood still", r["warnings"][0]); self.assertFalse(r["reheat"])
 
     def test_cold_heaters_refused_unless_assisted_then_reheat(self):
-        cold = (24.0, 0.0, 24.0, 0.0)                       # exactly what the firmware idle timeout leaves behind
+        cold = (24.0, 0.0, 24.0, 0.0)
         self.assertFalse(self._decide(cold, False, gap=5)["ok"])
         r = self._decide(cold, True, gap=5)
         self.assertTrue(r["ok"], r); self.assertTrue(r["reheat"]); self.assertIn("reheated to 200 C nozzle / 60 C bed", r["warnings"][0]); self.assertIn("come loose", r["warnings"][0])
@@ -540,7 +539,7 @@ class Assisted(unittest.TestCase):
                 def reset_input_buffer(s): pass
                 def write(s, b): s.w = True
                 def read(s, n):
-                    if s.baud != talks_at: return b"\x80\xa8\x9a" if not s.w else b""     # wrong rate: garbage
+                    if s.baud != talks_at: return b"\x80\xa8\x9a" if not s.w else b""
                     if s.buf: return s.buf.pop(0)
                     return b"Error:Line Number is not Last Line Number+1, Last Line: 4321\nResend: 4322\nok\n" if s.w else b""
                 def close(s): pass
@@ -548,10 +547,10 @@ class Assisted(unittest.TestCase):
         Ser = ser_factory(250000)
         r = core.probe_bauds(lambda b: Ser(b), [115200, 250000, 115200], timeout=2)
         self.assertEqual((r["baud"], r["n"], r["alive"], r["reset"]), (250000, 4321, True, False))
-        self.assertEqual(r["tried"], [115200, 250000])                                     # recorded rate first, no duplicates
+        self.assertEqual(r["tried"], [115200, 250000])
         Ser = ser_factory(57600)
         r = core.probe_bauds(lambda b: Ser(b), [115200, 250000], timeout=1)
-        self.assertIsNone(r["baud"]); self.assertIsNone(r["n"])                            # nobody answered: reported, not invented
+        self.assertIsNone(r["baud"]); self.assertIsNone(r["n"])
 
     def test_autoreport_proves_no_reset_even_if_a_banner_like_line_ends_with_start(self):
         chunks = [b"T:23.7 /0.00 B:24.2 /0.00 @:0 B@:0\n", b"warm start\n", b"Last Line: 9\nResend: 10\nok\n"]

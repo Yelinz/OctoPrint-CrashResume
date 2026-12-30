@@ -57,10 +57,10 @@ time.sleep(float(os.environ.get("RUN", 6)))
 n_before = len(printer.executed)
 print("executed before kill:", n_before, "stepper_timeout:", printer.stepper_timeout)
 p.send_signal(signal.SIGKILL); p.wait()
-time.sleep(float(os.environ.get("GAP", 3)))     # printer drains its ring, then stands still
+time.sleep(float(os.environ.get("GAP", 3)))
 n_idle = len(printer.executed)
 print("executed after drain:", n_idle, "(ring drained %d)" % (n_idle - n_before))
-p = start()          # restarted but NOT connected yet: the startup probe needs the port free
+p = start()
 time.sleep(float(os.environ.get("PROBE_WAIT", 4)))
 st = req("/api/plugin/crashresume"); print("plugin status:", st)
 connect()
@@ -76,7 +76,6 @@ assert len(printer.executed) <= n_idle + printer.depth + 2, "plugin must not sta
 if os.environ.get("PROBE"): assert plan and plan["method"] == "probe", "probe variant did not use the probe: %s" % (plan,)
 preamble = []
 if os.environ.get("ASSIST"):
-    # heaters were switched off by the printer's idle timeout and the standstill was longer than the steppers' timeout
     assert printer.heaters_timed_out >= 1 and printer.hot == 0 and printer.bed == 0, "fake did not cool down"
     assert plan and plan.get("reheat") and len(plan.get("warnings", [])) >= 2 and plan.get("preamble"), "no assisted plan: %s" % (plan or st.get("last_result"),)
     preamble = plan["preamble"]
@@ -87,18 +86,16 @@ if os.environ.get("ASSIST"):
 elif plan: print("confirm:", req("/api/plugin/crashresume", "POST", {"command": "confirm", "token": plan["token"]}))
 time.sleep(14 if os.environ.get("ASSIST") else 8)
 ex = list(printer.executed)
-if preamble:     # the preamble must appear as one contiguous block, before the resumed stream; then verify the file lines alone
+if preamble:
     k = next((i for i in range(n_idle, len(ex) - len(preamble) + 1) if ex[i:i + len(preamble)] == preamble), None)
     assert k is not None, "preamble was not executed as one block after the crash"
     assert printer.hot > 0 and printer.bed > 0, "heaters were not reheated: %s/%s" % (printer.hot, printer.bed)
     print("preamble executed at position %d of %d (%d lines), heaters now %.0f/%.0f" % (k, len(ex), len(preamble), printer.hot, printer.bed))
     del ex[k:k + len(preamble)]
-# verify: every executed command so far is a prefix of file_cmds with at most a replayed overlap, never a skip
 i = 0; skips = 0; dup = 0
 for c in ex:
     if i < len(file_cmds) and c == file_cmds[i]: i += 1
     else:
-        # allow replay: search back a few lines
         for back in range(1, 40):
             if i - back >= 0 and c == file_cmds[i - back]:
                 dup += 1; i = i - back + 1; break
