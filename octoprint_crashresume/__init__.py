@@ -13,13 +13,25 @@ from octoprint.settings import settings as octoprint_settings
 
 from . import core
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 GITHUB_USER = "Yelinz"
 GITHUB_REPO = "OctoPrint-CrashResume"
 FIRMWARE_DEFAULT_STEPPER_TIMEOUT = 120
 LINK_TTL = 90
 LATE_LINES_S = 5
 META_EVERY = 500
+SETTING_LIMITS = dict(
+    stepper_timeout_s=(0, 7200),
+    restore_timeout_s=(1, 7200),
+    gap_margin_s=(0, 600),
+    keep_days=(1, 365),
+    confirm_ttl_s=(10, 600),
+    lift_mm=(1, 100),
+    purge_mm=(0, 200),
+    purge_feed=(10, 1000),
+    retract_mm=(0, 8),
+    park_margin=(5, 100),
+)
 
 
 class CrashResumePlugin(
@@ -66,6 +78,17 @@ class CrashResumePlugin(
             lift_mm=15.0, purge_mm=20.0, purge_feed=150.0, retract_mm=0.8, park_margin=10.0,
             purge_line=True,
         )
+
+    def on_settings_save(self, data):
+        defaults = self.get_settings_defaults()
+        for key, (low, high) in SETTING_LIMITS.items():
+            if key not in data:
+                continue
+            try:
+                data[key] = type(defaults[key])(max(low, min(high, float(data[key]))))
+            except (TypeError, ValueError):
+                del data[key]
+        return super().on_settings_save(data)
 
     def _max_gap(self, journal=None):
         t = (journal or {}).get("stepper") or FIRMWARE_DEFAULT_STEPPER_TIMEOUT
@@ -350,7 +373,11 @@ class CrashResumePlugin(
 
     def get_template_configs(self):
         return [dict(type="sidebar", name="Crash Resume", icon="fas fa-redo", custom_bindings=True,
-                     data_bind="visible: panelVisible", styles_wrapper=["display: none;"])]
+                     data_bind="visible: panelVisible", styles_wrapper=["display: none;"]),
+                dict(type="settings", name="Crash Resume", custom_bindings=False)]
+
+    def get_template_vars(self):
+        return dict(limits=SETTING_LIMITS)
 
     def is_template_autoescaped(self):
         return True

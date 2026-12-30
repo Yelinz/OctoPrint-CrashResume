@@ -1,0 +1,50 @@
+{% macro number(key, label, unit, help) %}
+<div class="control-group">
+    <label class="control-label" for="settings_crashresume_{{ key }}">{{ label }}</label>
+    <div class="controls">
+        <div class="input-append">
+            <input type="number" class="input-mini" id="settings_crashresume_{{ key }}" step="any"
+                   min="{{ plugin_crashresume_limits[key][0] }}" max="{{ plugin_crashresume_limits[key][1] }}"
+                   data-bind="value: settings.plugins.crashresume.{{ key }}">
+            <span class="add-on">{{ unit }}</span>
+        </div>
+        <span class="help-block">{{ help }}</span>
+    </div>
+</div>
+{% endmacro %}
+{% macro checkbox(key, label, help) %}
+<div class="control-group">
+    <div class="controls">
+        <label class="checkbox">
+            <input type="checkbox" id="settings_crashresume_{{ key }}" data-bind="checked: settings.plugins.crashresume.{{ key }}"> {{ label }}
+            <span class="help-block">{{ help }}</span>
+        </label>
+    </div>
+</div>
+{% endmacro %}
+<h3>Crash Resume</h3>
+
+<form class="form-horizontal" onsubmit="return false;">
+    {{ number("confirm_ttl_s", _("Check stays valid"), "s", _("After this time you have to check again before resuming.")) }}
+    {{ checkbox("auto_confirm", _("Resume without asking"), _("Starts right after a check that has no warnings.")) }}
+    {{ number("keep_days", _("Keep records"), _("days"), _("How long the records of old prints are kept.")) }}
+
+    <h4>{{ _("Motors") }}</h4>
+    {{ number("stepper_timeout_s", _("Motors stay on"), "s", _("Without movement, during a print. 0 leaves the printer's own value.")) }}
+    {{ number("restore_timeout_s", _("After the print"), "s", _("Value restored when the print ends.")) }}
+    {{ number("gap_margin_s", _("Safety margin"), "s", _("A normal resume is refused this long before the motors switch off.")) }}
+
+    <h4>{{ _("Long outages") }}</h4>
+    {{ checkbox("assisted_resume", _("Allow resuming after a long outage"), _("The printer lifts, reheats, purges beside the part and continues. You have to accept the warnings first.")) }}
+    <div data-bind="visible: settings.plugins.crashresume.assisted_resume">
+        {{ number("lift_mm", _("Lift"), "mm", _("Height above the tallest printed part while travelling.")) }}
+        {{ number("purge_mm", _("Purge"), "mm", _("Length of filament. TPU may need more.")) }}
+        {{ number("purge_feed", _("Purge speed"), "mm/min", _("Keep it low for TPU.")) }}
+        {{ checkbox("purge_line", _("Purge as a line on the bed"), _("If there is room, otherwise in the air. Turn it off for a print head wider than an Ender 3's.")) }}
+        {{ number("park_margin", _("Distance to the part"), "mm", _("Used when purging in the air.")) }}
+        {{ number("retract_mm", _("Retraction"), "mm", _("After the purge, if the file has none.")) }}
+    </div>
+
+    <h4>{{ _("Advanced") }}</h4>
+    {{ checkbox("probe_on_startup", _("Ask the printer for its last line when OctoPrint starts"), _("Needs autoconnect off. Takes effect after a restart.")) }}
+</form>

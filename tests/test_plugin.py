@@ -455,9 +455,9 @@ class Round3(Base):
 class Sidebar(Base):
     def test_panel_files_exist(self):
         pl = self.plugin(); root = os.path.dirname(m.__file__)
-        cfg, = pl.get_template_configs()
-        self.assertEqual(cfg["type"], "sidebar")
-        self.assertTrue(os.path.isfile(os.path.join(root, "templates", "crashresume_sidebar.jinja2")))
+        self.assertEqual([c["type"] for c in pl.get_template_configs()], ["sidebar", "settings"])
+        for name in ("sidebar", "settings"):
+            self.assertTrue(os.path.isfile(os.path.join(root, "templates", f"crashresume_{name}.jinja2")))
         for js in pl.get_assets()["js"]: self.assertTrue(os.path.isfile(os.path.join(root, "static", js)))
 
     def test_get_reports_busy_while_a_step_runs(self):
@@ -467,6 +467,24 @@ class Sidebar(Base):
             with app.test_request_context(), mock.patch.object(m, "Permissions"):
                 self.assertEqual(pl.on_api_get(None).get_json()["busy"], busy)
             if busy: pl._resume_lock.release()
+
+
+class SettingsPage(Base):
+    def saved(self, **data):
+        with mock.patch.object(m.octoprint.plugin.SettingsPlugin, "on_settings_save", side_effect=lambda d: d):
+            return self.plugin().on_settings_save(data)
+
+    def test_numbers_are_converted_and_limited(self):
+        self.assertEqual(self.saved(lift_mm="12.5", keep_days="3", retract_mm=50, purge_feed="-1", auto_confirm=True),
+                         dict(lift_mm=12.5, keep_days=3, retract_mm=8.0, purge_feed=10.0, auto_confirm=True))
+        self.assertIsInstance(self.saved(keep_days="3")["keep_days"], int)
+
+    def test_empty_or_invalid_numbers_keep_the_old_value(self):
+        self.assertEqual(self.saved(lift_mm="", purge_mm=None, keep_days="abc"), {})
+
+    def test_defaults_are_within_the_limits(self):
+        defaults = self.plugin().get_settings_defaults()
+        for key, (low, high) in m.SETTING_LIMITS.items(): self.assertTrue(low <= defaults[key] <= high, key)
 
 
 class Round4(Base):
