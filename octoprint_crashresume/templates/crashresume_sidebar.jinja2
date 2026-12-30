@@ -1,0 +1,31 @@
+<p>{{ _('Interrupted print') }}: <strong style="word-break: break-all" data-bind="text: name"></strong><br>
+<small class="muted" data-bind="text: stoppedText"></small></p>
+
+<!-- ko if: error --><div class="alert alert-error" data-bind="text: error"></div><!-- /ko -->
+
+<!-- ko if: busy --><p><i class="fas fa-spinner fa-spin"></i> {{ _('Asking the printer...') }}</p><!-- /ko -->
+
+<!-- ko if: !busy() && !plan() -->
+<p class="muted" data-bind="visible: !ready()">{{ _('Connect the printer first.') }}</p>
+<button class="btn btn-primary btn-block" data-bind="click: check, enable: ready">{{ _('Check if it can resume') }}</button>
+<small class="muted">{{ _('Only compares the printer with the file. Nothing moves.') }}</small>
+<!-- /ko -->
+
+<!-- ko if: !busy() && plan() -->
+<div data-bind="with: plan">
+    <p>{{ _('Can resume at') }} <strong><span data-bind="text: percent"></span> %</strong>
+    ({{ _('line') }} <span data-bind="text: lineno"></span>)<br>
+    <small class="muted">{{ _('Printer is at') }} <span data-bind="text: position"></span></small></p>
+    <!-- ko if: warnings.length -->
+    <div class="alert">
+        <ul data-bind="foreach: warnings"><li data-bind="text: $data"></li></ul>
+        <label class="checkbox"><input type="checkbox" data-bind="checked: $parent.acknowledged"> {{ _('I checked the printer and accept this') }}</label>
+    </div>
+    <!-- /ko -->
+    <!-- ko if: reheat --><p>{{ _('The printer will lift, reheat, purge beside the part and then continue.') }}</p><!-- /ko -->
+</div>
+<button class="btn btn-primary btn-block" data-bind="click: resume, enable: canResume">{{ _('Resume print') }} (<span data-bind="text: secondsLeft"></span> s)</button>
+<small class="muted">{{ _('Stay next to the printer.') }}</small>
+<!-- /ko -->
+
+<button class="btn btn-block" style="margin-top: 10px" data-bind="click: discard, enable: !busy()">{{ _('Discard') }}</button>

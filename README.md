@@ -1,17 +1,26 @@
-# OctoPrint Crash Resume (v0.3, experimental)
+# OctoPrint Crash Resume (v0.4, experimental)
 
 Resumes a **streamed** print at the matching gcode line after OctoPrint (or its container) dies while the printer keeps power and position. Not for SD prints, and not a power-loss recovery (heat and position are assumed intact).
 
-Developed and tested on one printer: an Ender 3 V2 Neo with MRiscoC Marlin 2.1.4. There is no UI yet, only an API. See [Not verified](#not-verified) for the limits of the testing, and stay next to the printer for a resume.
+Developed and tested on one printer: an Ender 3 V2 Neo with MRiscoC Marlin 2.1.4. See [Not verified](#not-verified) for the limits of the testing, and stay next to the printer for a resume.
 
 ## Install
 In OctoPrint: Settings > Plugin Manager > Get More > "... from URL":
 
-    https://github.com/Yelinz/OctoPrint-CrashResume/archive/0.3.1.zip
+    https://github.com/Yelinz/OctoPrint-CrashResume/archive/0.4.0.zip
 
 Needs OctoPrint 2.0 or newer on Python 3.10 or newer. Then read [Requirements and cautions](#requirements-and-cautions), above all the part about the start script.
 
-A resume after a crash, with the printer connected:
+## Use
+After a crash, connect the printer. A **Crash Resume** panel appears in the sidebar, below the files. It is hidden while there is nothing to resume.
+
+![The panel with a plan that has warnings](docs/panel.png)
+
+1. **Check if it can resume** compares the printer with the file. Nothing moves.
+2. **Resume print** starts from the line shown. If there are warnings, tick the box first. The check is valid for 60 s; after that, check again.
+3. **Discard** drops the interrupted print. The file is kept.
+
+The same steps through the API:
 
     curl -H "X-Api-Key: $KEY" -H "Content-Type: application/json" -d '{"command":"resume"}' http://localhost:5000/api/plugin/crashresume
     curl -H "X-Api-Key: $KEY" http://localhost:5000/api/plugin/crashresume      # shows the plan and its token
@@ -30,7 +39,7 @@ A resume after a crash, with the printer connected:
 4. `GET /api/plugin/crashresume` shows status, the last result, the plan awaiting confirmation and the pending job; `{"command":"discard"}` drops it. After a `PrintFailed` (USB glitch, firmware error, graceful shutdown) the job is also offered for resume without a restart.
 5. **Linking.** The resumed job's journal gets a `link` record (`prev` = the interrupted journal's file name, `resume_pos`, `method`) when it journals its first line; the old journal then ends with `why: resumed, resume_pos, method`. Set the printer port to a stable `/dev/serial/by-id/...` path: the probe reuses the port recorded in the journal.
 
-A normal resume does not re-home, re-heat or lift (assisted resume, below, reheats and lifts). There is no UI yet (API only).
+A normal resume does not re-home, re-heat or lift (assisted resume, below, reheats and lifts).
 
 ## Assisted resume (long outages): `assisted_resume: true` (default off)
 This firmware (MRiscoC) switches the heaters off after 10 minutes without extruder movement (`HOTEND_IDLE_TIMEOUT`) and releases the steppers after the stepper timeout, so a host that was down for longer than that finds a cold printer that still remembers its position (Marlin keeps reporting it; nothing in Marlin verifies it is still true). The normal rules refuse that. With `assisted_resume`:
@@ -45,7 +54,7 @@ Marlin facts the preamble depends on (found by review and checked in the firmwar
 **Expect a visible layer line at the resume point.** The nozzle comes back to a part that has stood still and cooled (an hour, in the manual rescue of a TPU part on 2026-12-19), which shrank and now bonds weakly to the new layer; the photo showed a sharp horizontal line and a small ledge there. TPU shrinks and flexes more than PLA, so it shows more; the short, still-hot resumes in the hardware tests (3 s) printed clean squares, while the 11-minute assisted test collapsed into a loose cage. The shorter the outage, the better the result. If the part is a fit-critical or load-bearing one, treat a resumed print as cosmetic.
 
 ## Tuning a resume to a filament
-There is no UI yet: set these under `plugins: crashresume:` in OctoPrint's `config.yaml` and restart. They shape the assisted-resume preamble only; a normal resume sends no preamble.
+There is no settings page yet: set these under `plugins: crashresume:` in OctoPrint's `config.yaml` and restart. They shape the assisted-resume preamble only; a normal resume sends no preamble.
 
 | Setting | Default | What to change it for |
 |---|---|---|
@@ -97,4 +106,4 @@ Offline simulation (4000 crashes for each of 3 loss ranges on each of 3 real fil
 This tests the decision logic against the plugin's own simulator, not Marlin.
 
 ## Not verified
-Real Marlin behaviour with the plugin itself. What a real printer has shown so far (2026-12-19, by a separate one-off streamer during a manual rescue, not by this plugin): opening the serial port did **not** reset this Ender 3 V2 Neo board (autoreport survived, position intact), its baud is 250000, `M114` after an outage reported the true position, the planner buffer lets "sent" run ahead of the nozzle (the firmware source acks after processing a command; the lag is the motion planner's buffer, not a command ring), heaters had switched themselves off. **Verified on the real printer with the plugin itself (2026-12-20, `tests/real_printer.py`, a no-motion, no-heat job of `M118`/`G4` lines run in a throwaway OctoPrint instance and killed with SIGKILL mid-job):** the startup probe got the firmware's last accepted line at 250000 baud (`alive=True`, `reset=False`), agreed with `M114`, the plugin resumed at that exact line, and the printer's own `M118` echoes showed all 1500 lines once, in order, with no gap or repeat; the plugin restored the stepper timeout afterwards. **Also verified on the real printer (2026-12-20, `tests/real_printer_motion.py`, bed clear, throwaway OctoPrint instance, hard kill mid-job, an `M118 Snnnn` marker after every move, the printer's own echoes checked for gaps and repeats):** (1) `air`: homing plus a 233-move zig-zag at Z40, resumed by the position method alone: 233/233 markers, none missing or repeated; (2) `air_probe`: the same through the probe (`N=198`, `alive=True`); (3) `hot`: 210/50 TPU print of intro lines and a 12-layer square, killed at 50 %, resumed 3 s later by probe + `M114` with the heaters still hot: 157/157; (4) `hot_pos`: the same by the position method alone: 157/157; (5) `assisted`: host down 11 minutes, the firmware's idle timeout switched the heaters off, the plugin offered an assisted plan (standstill and cold-heater warnings, 25-line preamble), refused to confirm without `acknowledge` (HTTP 400), then lifted, parked beside the part, heated bed first then nozzle, purged 10 mm, returned, lowered and finished the square: 157/157 markers, printer cold afterwards. What these runs do not show: the physical quality of the resumed layers (inspect the three test squares on the bed: a visible seam at the resume layer is expected, and the assisted square has a melted spot where the nozzle stood hot for 10 minutes), `M114` against a heavy planner backlog, drift of an axis while the steppers are free, float rounding of E, whether Z/XY drift while steppers are free over an hour (it cannot be measured from software), files with `\r`-only newlines or invalid UTF-8 (byte offsets could drift), the HTTP permission check for non-admin users, and a UI. `probe_on_startup` uses a private OctoPrint attribute (`_current_line`) to journal each line's N; if it is unavailable the plugin silently uses the position method.
+Real Marlin behaviour with the plugin itself. What a real printer has shown so far (2026-12-19, by a separate one-off streamer during a manual rescue, not by this plugin): opening the serial port did **not** reset this Ender 3 V2 Neo board (autoreport survived, position intact), its baud is 250000, `M114` after an outage reported the true position, the planner buffer lets "sent" run ahead of the nozzle (the firmware source acks after processing a command; the lag is the motion planner's buffer, not a command ring), heaters had switched themselves off. **Verified on the real printer with the plugin itself (2026-12-20, `tests/real_printer.py`, a no-motion, no-heat job of `M118`/`G4` lines run in a throwaway OctoPrint instance and killed with SIGKILL mid-job):** the startup probe got the firmware's last accepted line at 250000 baud (`alive=True`, `reset=False`), agreed with `M114`, the plugin resumed at that exact line, and the printer's own `M118` echoes showed all 1500 lines once, in order, with no gap or repeat; the plugin restored the stepper timeout afterwards. **Also verified on the real printer (2026-12-20, `tests/real_printer_motion.py`, bed clear, throwaway OctoPrint instance, hard kill mid-job, an `M118 Snnnn` marker after every move, the printer's own echoes checked for gaps and repeats):** (1) `air`: homing plus a 233-move zig-zag at Z40, resumed by the position method alone: 233/233 markers, none missing or repeated; (2) `air_probe`: the same through the probe (`N=198`, `alive=True`); (3) `hot`: 210/50 TPU print of intro lines and a 12-layer square, killed at 50 %, resumed 3 s later by probe + `M114` with the heaters still hot: 157/157; (4) `hot_pos`: the same by the position method alone: 157/157; (5) `assisted`: host down 11 minutes, the firmware's idle timeout switched the heaters off, the plugin offered an assisted plan (standstill and cold-heater warnings, 25-line preamble), refused to confirm without `acknowledge` (HTTP 400), then lifted, parked beside the part, heated bed first then nozzle, purged 10 mm, returned, lowered and finished the square: 157/157 markers, printer cold afterwards. What these runs do not show: the physical quality of the resumed layers (inspect the three test squares on the bed: a visible seam at the resume layer is expected, and the assisted square has a melted spot where the nozzle stood hot for 10 minutes), `M114` against a heavy planner backlog, drift of an axis while the steppers are free, float rounding of E, whether Z/XY drift while steppers are free over an hour (it cannot be measured from software), files with `\r`-only newlines or invalid UTF-8 (byte offsets could drift), the HTTP permission check for non-admin users. `probe_on_startup` uses a private OctoPrint attribute (`_current_line`) to journal each line's N; if it is unavailable the plugin silently uses the position method.

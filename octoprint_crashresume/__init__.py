@@ -17,7 +17,7 @@ from octoprint.access.permissions import Permissions
 
 from . import core
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 GITHUB_USER = "Yelinz"
 GITHUB_REPO = "OctoPrint-CrashResume"
 FIRMWARE_DEFAULT_STEPPER_TIMEOUT = 120
@@ -29,6 +29,8 @@ class CrashResumePlugin(
     octoprint.plugin.EventHandlerPlugin,
     octoprint.plugin.SettingsPlugin,
     octoprint.plugin.SimpleApiPlugin,
+    octoprint.plugin.TemplatePlugin,
+    octoprint.plugin.AssetPlugin,
 ):
     def __init__(self):
         self._journal = None
@@ -145,7 +147,7 @@ class CrashResumePlugin(
         if self._pending:
             self._logger.warning(
                 "Interrupted print found: %s (%d recent lines journalled). "
-                "POST /api/plugin/crashresume {command: resume} to resume.",
+                "Resume it from the Crash Resume panel in the sidebar, or through the API.",
                 self._pending["header"].get("name"), len(self._pending["sent"]))
             self._maybe_start_probe()
 
@@ -379,6 +381,17 @@ class CrashResumePlugin(
             q.put(line)
         return line
 
+    # ---------------------------------------------------------------- UI (a sidebar panel on top of the API)
+    def get_template_configs(self):
+        return [dict(type="sidebar", name="Crash Resume", icon="fas fa-redo", custom_bindings=True,
+                     data_bind="visible: panelVisible", styles_wrapper=["display: none;"])]
+
+    def is_template_autoescaped(self):
+        return True
+
+    def get_assets(self):
+        return dict(js=["js/crashresume.js"])
+
     # ---------------------------------------------------------------- API
     def is_api_protected(self):
         return True
@@ -394,6 +407,7 @@ class CrashResumePlugin(
         pr = self._startup_probe_result
         return flask.jsonify(
             status=self._status,
+            busy=self._resume_lock.locked(),
             last_result=self._last_result,
             probe=dict(state=self._probe_state, n=pr and pr.get("n"), reset=pr and pr.get("reset")),
             awaiting_confirmation=None if not plan else dict(

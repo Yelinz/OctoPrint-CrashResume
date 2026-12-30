@@ -455,6 +455,23 @@ class Round3(Base):
         self.assertFalse(pl._resume_lock.locked())
 
 
+class Sidebar(Base):
+    def test_panel_files_exist(self):
+        pl = self.plugin(); root = os.path.dirname(m.__file__)
+        cfg, = pl.get_template_configs()
+        self.assertEqual(cfg["type"], "sidebar")
+        self.assertTrue(os.path.isfile(os.path.join(root, "templates", "crashresume_sidebar.jinja2")))
+        for js in pl.get_assets()["js"]: self.assertTrue(os.path.isfile(os.path.join(root, "static", js)))
+
+    def test_get_reports_busy_while_a_step_runs(self):
+        pl = self.plugin(); app = flask.Flask("t")
+        for busy in (True, False):
+            if busy: pl._resume_lock.acquire()
+            with app.test_request_context(), mock.patch.object(m, "Permissions"):
+                self.assertEqual(pl.on_api_get(None).get_json()["busy"], busy)
+            if busy: pl._resume_lock.release()
+
+
 class Round4(Base):
     def printing_plugin(self, **kw):
         pr = Printer(replies=GOOD); pr.printing = True

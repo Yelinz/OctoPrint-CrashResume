@@ -23,5 +23,8 @@ crashresume = "octoprint_crashresume"
 [tool.setuptools.packages.find]
 include = ["octoprint_crashresume*"]
 
+[tool.setuptools.package-data]
+octoprint_crashresume = ["templates/*.jinja2", "static/js/*.js"]
+
 [tool.setuptools.dynamic]
 version = {attr = "octoprint_crashresume.__version__"}
