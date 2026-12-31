@@ -3,7 +3,16 @@
 Models what matters for crash-resume: N<line>*chk sequencing with Resend, `ok N<n> P B`,
 a 16-deep command ring that drains at `rate` lines/s after the host disappears, M110/M114/M105/M84 S.
 """
-import os, pty, threading, time, queue, tty, termios, sys
+
+import os
+import pty
+import queue
+import sys
+import termios
+import threading
+import time
+import tty
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import re
 
@@ -58,7 +67,8 @@ class FakeMarlin:
             try:
                 data = os.read(self.master, 4096)
             except OSError:
-                time.sleep(0.05); continue
+                time.sleep(0.05)
+                continue
             buf += data
             while b"\n" in buf:
                 raw, buf = buf.split(b"\n", 1)
@@ -71,16 +81,22 @@ class FakeMarlin:
         if line.startswith("N"):
             head, _, chk = line.partition("*")
             sp = head.split(" ", 1)
-            n = int(sp[0][1:]); body = sp[1] if len(sp) > 1 else ""
+            n = int(sp[0][1:])
+            body = sp[1] if len(sp) > 1 else ""
             if chk:
                 c = 0
-                for ch in head: c ^= ord(ch)
+                for ch in head:
+                    c ^= ord(ch)
                 if c != int(chk):
                     self._send("Error:checksum mismatch, Last Line: %d" % self.last_n)
-                    self._send("Resend: %d" % (self.last_n + 1)); self._send("ok"); return
+                    self._send("Resend: %d" % (self.last_n + 1))
+                    self._send("ok")
+                    return
             if not body.startswith("M110") and n != self.last_n + 1:
                 self._send("Error:Line Number is not Last Line Number+1, Last Line: %d" % self.last_n)
-                self._send("Resend: %d" % (self.last_n + 1)); self._send("ok"); return
+                self._send("Resend: %d" % (self.last_n + 1))
+                self._send("ok")
+                return
             self.last_n = n
         else:
             body = line
