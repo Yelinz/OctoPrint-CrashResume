@@ -9,6 +9,7 @@ import flask
 import octoprint.plugin
 import serial
 from octoprint.access.permissions import Permissions
+from octoprint.events import Events
 
 from . import core
 
@@ -189,15 +190,15 @@ class CrashResumePlugin(
             self._logger.exception("startup probe failed; falling back to position matching")
 
     def on_event(self, event, payload):
-        if event == "Connected":
+        if event == Events.CONNECTED:
             self._conn = (payload.get("port"), payload.get("baudrate"))
-        elif event == "PrintStarted":
+        elif event == Events.PRINT_STARTED:
             self._plan = None
             self._journal_failed = False
             self._ensure_journal(payload.get("origin"), payload.get("path"), payload.get("name"))
-        elif event in ("PrintDone", "PrintCancelled"):
-            self._close_journal("done" if event == "PrintDone" else "cancelled", final=True)
-        elif event == "PrintFailed":
+        elif event in (Events.PRINT_DONE, Events.PRINT_CANCELLED):
+            self._close_journal("done" if event == Events.PRINT_DONE else "cancelled", final=True)
+        elif event == Events.PRINT_FAILED:
             self._close_journal("failed", final=False)
 
     def _ensure_journal(self, origin, rel, name):
@@ -462,10 +463,9 @@ class CrashResumePlugin(
         return flask.make_response("unknown command", 400)
 
     def _result(self, **kw):
-        kw.pop("state", None)
-        kw.pop("tstate", None)
-        self._last_result = {k: v for k, v in kw.items() if k != "token"}
-        self._plugin_manager.send_plugin_message(self._identifier, kw)
+        internal = ("state", "tstate", "token", "preamble")
+        self._last_result = {k: v for k, v in kw.items() if k not in internal}
+        self._plugin_manager.send_plugin_message(self._identifier, self._last_result)
         self._logger.info("resume result: %s", self._last_result)
 
     def _guarded(self, fn, *args):
@@ -523,7 +523,7 @@ class CrashResumePlugin(
                                                  "(too short, or hashing had not finished): cannot verify the file")
         if not p.get("utf8", True):
             return self._result(ok=False, reason="gcode is not valid UTF-8: byte offsets cannot be trusted")
-        if core.file_sha256(path) != p["sha"]:
+        if core.file_fingerprint(path)[0] != p["sha"]:
             return self._result(ok=False, reason="gcode file content differs from the printed one")
 
         pos_obs, temps = self._ask_printer()
@@ -654,7 +654,7 @@ class CrashResumePlugin(
     def get_update_information(self):
         return dict(
             crashresume=dict(
-                displayName=__plugin_name__,
+                displayName=self._plugin_name,
                 displayVersion=self._plugin_version,
                 type="github_release",
                 user=GITHUB_USER,
@@ -667,8 +667,6 @@ class CrashResumePlugin(
 
 __plugin_name__ = "Crash Resume"
 __plugin_author__ = "Yelinz"
-__plugin_url__ = f"https://github.com/{GITHUB_USER}/{GITHUB_REPO}"
-__plugin_license__ = "AGPLv3"
 __plugin_pythoncompat__ = ">=3.10,<4"
 
 

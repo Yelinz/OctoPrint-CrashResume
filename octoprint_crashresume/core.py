@@ -342,11 +342,6 @@ def survey(path, upto=None):
                 tall=tuple(tall) if tall[0] <= tall[1] else None)
 
 
-def file_extent(path):
-    e = survey(path)
-    return e and {k: e[k] for k in ("xmin", "xmax", "ymin", "ymax", "zmax")}
-
-
 PURGE_E_PER_MM = 0.1
 PURGE_Z = 0.4
 PURGE_GAP = 0.6
@@ -492,14 +487,6 @@ def file_fingerprint(path):
                 except UnicodeDecodeError:
                     ok = False
     return h.hexdigest(), ok
-
-
-def file_sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def append_record(path, **rec):
