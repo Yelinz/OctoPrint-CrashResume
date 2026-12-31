@@ -26,10 +26,10 @@ LASTLINE_RE = re.compile(r"Last Line:\s*(\d+)[ \t]*\r?\n")
 def probe_line(n=99999999):
     """An out-of-sequence line: Marlin rejects it and reports the last line number it accepted."""
     body = f"N{n} M105".encode()
-    chk = 0
-    for c in body:
-        chk ^= c
-    return body + b"*" + str(chk).encode() + b"\n"
+    checksum = 0
+    for char in body:
+        checksum ^= char
+    return body + b"*" + str(checksum).encode() + b"\n"
 
 
 def parse_last_line(text):
@@ -45,8 +45,8 @@ def probe_serial(open_serial, timeout=6.0, clock=time.monotonic, listen=2.6):
             ser.reset_input_buffer()
         except OSError:
             pass
-        t0 = clock()
-        deadline = t0 + timeout
+        started = clock()
+        deadline = started + timeout
         while clock() < deadline:
             chunk = ser.read(256)
             if chunk:
@@ -54,7 +54,7 @@ def probe_serial(open_serial, timeout=6.0, clock=time.monotonic, listen=2.6):
             if mark is None:
                 done = raw[:raw.rfind("\n")] if "\n" in raw else ""
                 saw_report = any(line.strip().startswith(("T:", "ok T:")) for line in done.splitlines())
-            if mark is None and (saw_report or clock() - t0 > listen):
+            if mark is None and (saw_report or clock() - started > listen):
                 ser.write(b"\n" + probe_line())
                 mark = len(raw)
                 continue
@@ -75,11 +75,11 @@ def probe_serial(open_serial, timeout=6.0, clock=time.monotonic, listen=2.6):
 
 def probe_bauds(open_for_baud, bauds, timeout=6.0, clock=time.monotonic):
     tried, last = [], None
-    for b in dict.fromkeys(x for x in bauds if x):
-        tried.append(b)
-        last = probe_serial(lambda b=b: open_for_baud(b), timeout=timeout, clock=clock)
+    for baud in dict.fromkeys(x for x in bauds if x):
+        tried.append(baud)
+        last = probe_serial(lambda baud=baud: open_for_baud(baud), timeout=timeout, clock=clock)
         if last["n"] is not None or last.get("alive"):
-            last.update(baud=b, tried=tried)
+            last.update(baud=baud, tried=tried)
             return last
     last = last or dict(n=None, reset=False, alive=False, raw="")
     last.update(baud=None, tried=tried)
@@ -106,12 +106,12 @@ def probe_target(journal, probe_n, back=2, ahead=3):
     recs = journal.get("sent_n", [])
     if not recs or any(n is None for n, _, _ in recs):
         return None
-    ns = [n for n, _, _ in recs]
-    if any(b <= a for a, b in zip(ns, ns[1:])):
+    numbers = [n for n, _, _ in recs]
+    if any(b <= a for a, b in zip(numbers, numbers[1:])):
         return None
-    if not (ns[-1] - back <= probe_n <= ns[-1] + ahead):
+    if not (numbers[-1] - back <= probe_n <= numbers[-1] + ahead):
         return None
-    mapped = [t for t in recs if t[0] <= probe_n]
+    mapped = [line for line in recs if line[0] <= probe_n]
     return mapped[-1] if mapped else None
 
 
@@ -126,16 +126,16 @@ def next_line_end(path, pos):
     return None
 
 
-def check_temps(observed, st, tol_temp=8.0, cold_margin=25.0):
-    ha, ht, ba, bt = observed
-    if abs(ht - st["hotend"]) > tol_temp:
-        return f"hotend target {ht} != journalled {st['hotend']}"
-    if bt is not None and abs(bt - st["bed"]) > tol_temp:
-        return f"bed target {bt} != journalled {st['bed']}"
-    if st["hotend"] > 0 and (ha is None or ha < st["hotend"] - cold_margin):
-        return f"hotend has cooled to {ha} (target {st['hotend']})"
-    if bt is not None and st["bed"] > 0 and (ba is None or ba < st["bed"] - cold_margin):
-        return f"bed has cooled to {ba} (target {st['bed']})"
+def check_temps(observed, expected, tol_temp=8.0, cold_margin=25.0):
+    hotend, hotend_target, bed, bed_target = observed
+    if abs(hotend_target - expected["hotend"]) > tol_temp:
+        return f"hotend target {hotend_target} != journalled {expected['hotend']}"
+    if bed_target is not None and abs(bed_target - expected["bed"]) > tol_temp:
+        return f"bed target {bed_target} != journalled {expected['bed']}"
+    if expected["hotend"] > 0 and (hotend is None or hotend < expected["hotend"] - cold_margin):
+        return f"hotend has cooled to {hotend} (target {expected['hotend']})"
+    if bed_target is not None and expected["bed"] > 0 and (bed is None or bed < expected["bed"] - cold_margin):
+        return f"bed has cooled to {bed} (target {expected['bed']})"
     return None
 
 
@@ -186,29 +186,29 @@ class Sim:
         self.m73 = None
 
     def apply(self, line):
-        cmd, a = parse_command(line)
+        cmd, args = parse_command(line)
         if cmd is None:
             return
         if cmd in ("G0", "G1", "G2", "G3"):
-            for ax in "XYZ":
-                if ax in a:
-                    self.pos[ax] = a[ax] if self.abs_xyz else self.pos[ax] + a[ax]
-            if "E" in a:
-                new = a["E"] if self.abs_e else self.pos["E"] + a["E"]
-                d = new - self.pos["E"]
-                if d > 0:
-                    self.ext += d
-                    if any(ax in a for ax in "XYZ"):
+            for axis in "XYZ":
+                if axis in args:
+                    self.pos[axis] = args[axis] if self.abs_xyz else self.pos[axis] + args[axis]
+            if "E" in args:
+                target = args["E"] if self.abs_e else self.pos["E"] + args["E"]
+                amount = target - self.pos["E"]
+                if amount > 0:
+                    self.ext += amount
+                    if any(axis in args for axis in "XYZ"):
                         self.zext = max(self.zext, self.pos["Z"])
-                if d > 1e-9 and any(ax in a for ax in "XYZ"):
+                if amount > 1e-9 and any(axis in args for axis in "XYZ"):
                     self.ret = 0.0
                 else:
-                    self.ret = min(0.0, self.ret + d)
-                    if -8.0 < d < 0 and not any(ax in a for ax in "XYZ"):
-                        self.retract_len = max(self.retract_len, -d)
-                self.pos["E"] = new
-            if "F" in a:
-                self.feed = a["F"]
+                    self.ret = min(0.0, self.ret + amount)
+                    if -8.0 < amount < 0 and not any(axis in args for axis in "XYZ"):
+                        self.retract_len = max(self.retract_len, -amount)
+                self.pos["E"] = target
+            if "F" in args:
+                self.feed = args["F"]
         elif cmd == "G90":
             self.abs_xyz = True
             self.abs_e = True
@@ -220,36 +220,36 @@ class Sim:
         elif cmd == "M83":
             self.abs_e = False
         elif cmd == "G92":
-            for ax in "XYZE":
-                if ax in a:
-                    self.pos[ax] = a[ax]
+            for axis in "XYZE":
+                if axis in args:
+                    self.pos[axis] = args[axis]
         elif cmd in ("M104", "M109"):
-            if "S" in a or "R" in a:
-                self.hotend = a.get("S", a.get("R"))
+            if "S" in args or "R" in args:
+                self.hotend = args.get("S", args.get("R"))
         elif cmd in ("M140", "M190"):
-            if "S" in a or "R" in a:
-                self.bed = a.get("S", a.get("R"))
+            if "S" in args or "R" in args:
+                self.bed = args.get("S", args.get("R"))
         elif cmd in ("M204", "M205"):
             clean = line.lstrip("\ufeff").split(";", 1)[0].strip()
-            sig = tuple(sorted(k for k in a if k in "PRTSXYZEJ"))
-            if sig:
-                tbl = self.accel if cmd == "M204" else self.jerk
-                tbl.pop(sig, None)
-                tbl[sig] = clean
+            signature = tuple(sorted(k for k in args if k in "PRTSXYZEJ"))
+            if signature:
+                table = self.accel if cmd == "M204" else self.jerk
+                table.pop(signature, None)
+                table[signature] = clean
         elif cmd == "M73":
             self.m73 = line.lstrip("\ufeff").split(";", 1)[0].strip()
         elif cmd == "M106":
-            if a.get("P", 0) == 0:
-                self.fan = a.get("S", 255.0)
+            if args.get("P", 0) == 0:
+                self.fan = args.get("S", 255.0)
         elif cmd == "M107":
-            if a.get("P", 0) == 0:
+            if args.get("P", 0) == 0:
                 self.fan = 0.0
-        elif cmd == "M220" and "S" in a:
-            self.speed = a["S"]
-        elif cmd == "M221" and "S" in a:
-            self.flow = a["S"]
+        elif cmd == "M220" and "S" in args:
+            self.speed = args["S"]
+        elif cmd == "M221" and "S" in args:
+            self.flow = args["S"]
         elif cmd == "M486":
-            if set(a) & set("PCUR"):
+            if set(args) & set("PCUR"):
                 self.barriers += 1
                 self.last_barrier = cmd
         elif cmd in BARRIERS:
@@ -270,37 +270,39 @@ class Sim:
 def simulate_candidates(path, offsets):
     """Returns ({end_offset: state}, unknown_commands)."""
     wanted = sorted(set(offsets))
-    out = {}
+    states = {}
     if not wanted:
-        return out, set()
+        return states, set()
     sim = Sim()
     pos = 0
-    i = 0
+    next_index = 0
     with open(path, "rb") as fh:
         for raw in fh:
             pos += len(raw)
             sim.apply(raw.decode("utf-8", "replace"))
-            while i < len(wanted) and wanted[i] == pos:
-                out[wanted[i]] = sim.state()
-                i += 1
-            if i >= len(wanted):
+            while next_index < len(wanted) and wanted[next_index] == pos:
+                states[wanted[next_index]] = sim.state()
+                next_index += 1
+            if next_index >= len(wanted):
                 break
-    return out, sim.unknown
+    return states, sim.unknown
 
 
-def _path_points(x0, y0, x1, y1, cmd, a, step=1.0):
-    if cmd in ("G2", "G3") and ("I" in a or "J" in a):
-        cx, cy = x0 + a.get("I", 0.0), y0 + a.get("J", 0.0)
-        r = math.hypot(x0 - cx, y0 - cy)
-        t0, t1 = math.atan2(y0 - cy, x0 - cx), math.atan2(y1 - cy, x1 - cx)
-        sweep = (t1 - t0) % (2 * math.pi) if cmd == "G3" else -((t0 - t1) % (2 * math.pi))
+def _path_points(x0, y0, x1, y1, cmd, args, step=1.0):
+    if cmd in ("G2", "G3") and ("I" in args or "J" in args):
+        cx, cy = x0 + args.get("I", 0.0), y0 + args.get("J", 0.0)
+        radius = math.hypot(x0 - cx, y0 - cy)
+        start_angle, end_angle = math.atan2(y0 - cy, x0 - cx), math.atan2(y1 - cy, x1 - cx)
+        sweep = ((end_angle - start_angle) % (2 * math.pi) if cmd == "G3"
+                 else -((start_angle - end_angle) % (2 * math.pi)))
         if abs(sweep) < 1e-9:
             sweep = 2 * math.pi if cmd == "G3" else -2 * math.pi
-        n = max(1, int(math.ceil(abs(sweep) * r / step)))
-        return [(cx + r * math.cos(t0 + sweep * i / n), cy + r * math.sin(t0 + sweep * i / n))
-                for i in range(1, n)] + [(x1, y1)]
-    n = max(1, int(math.ceil(math.hypot(x1 - x0, y1 - y0) / step)))
-    return [(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n) for i in range(1, n + 1)]
+        steps = max(1, int(math.ceil(abs(sweep) * radius / step)))
+        return [(cx + radius * math.cos(start_angle + sweep * i / steps),
+                 cy + radius * math.sin(start_angle + sweep * i / steps))
+                for i in range(1, steps)] + [(x1, y1)]
+    steps = max(1, int(math.ceil(math.hypot(x1 - x0, y1 - y0) / step)))
+    return [(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps) for i in range(1, steps + 1)]
 
 
 LOW_Z = 0.6
@@ -312,8 +314,9 @@ def survey(path, upto=None):
     zmax = last_ext = 0.0
     pos = 0
 
-    def grow(b, x, y):
-        b[0], b[1], b[2], b[3] = min(b[0], x), max(b[1], x), min(b[2], y), max(b[3], y)
+    def grow(bounds, x, y):
+        bounds[0], bounds[1], bounds[2], bounds[3] = (
+            min(bounds[0], x), max(bounds[1], x), min(bounds[2], y), max(bounds[3], y))
 
     with open(path, "rb") as fh:
         for raw in fh:
@@ -324,14 +327,14 @@ def survey(path, upto=None):
             if sim.ext <= last_ext + 1e-9:
                 continue
             last_ext = sim.ext
-            cmd, a = parse_command(line)
+            cmd, args = parse_command(line)
             z = sim.pos["Z"]
             zmax = max(zmax, z)
             printed = z > LOW_Z and (upto is None or pos <= upto)
-            pts = _path_points(x0, y0, sim.pos["X"], sim.pos["Y"], cmd, a)
-            if "X" in a or "Y" in a:
-                pts.append((x0, y0))
-            for x, y in pts:
+            points = _path_points(x0, y0, sim.pos["X"], sim.pos["Y"], cmd, args)
+            if "X" in args or "Y" in args:
+                points.append((x0, y0))
+            for x, y in points:
                 grow(box, x, y)
                 cells.add((math.floor(x), math.floor(y)))
                 if printed:
@@ -367,12 +370,12 @@ def choose_strip(area, bed, height, purge, head=50.0, max_height=25.0, edge=7.0,
             start = edge
             while start + length <= depth - edge + 1e-9:
                 lo, hi = min(across, across + side), max(across, across + side)
-                r = (lo, hi, start, start + length) if along_y else (start, start + length, lo, hi)
+                rect = (lo, hi, start, start + length) if along_y else (start, start + length, lo, hi)
                 dist = 1e9
                 if tall:
-                    dist = math.hypot(max(tall[0] - r[1], r[0] - tall[1], 0.0),
-                                      max(tall[2] - r[3], r[2] - tall[3], 0.0))
-                if dist >= head and (best is None or dist > best[0] + 1e-9) and free(*r):
+                    dist = math.hypot(max(tall[0] - rect[1], rect[0] - tall[1], 0.0),
+                                      max(tall[2] - rect[3], rect[2] - tall[3], 0.0))
+                if dist >= head and (best is None or dist > best[0] + 1e-9) and free(*rect):
                     best = (dist, ((across, start), (across, start + length), (side, 0.0)) if along_y
                             else ((start, across), (start + length, across), (0.0, side)))
                 start += 10.0
@@ -384,115 +387,115 @@ def choose_park(extent, bed, margin=10.0, edge=5.0):
     cx = min(max((extent["xmin"] + extent["xmax"]) / 2, edge), bx - edge)
     cy = min(max((extent["ymin"] + extent["ymax"]) / 2, edge), by - edge)
     wipe = min(5.0, margin / 2)
-    cands = [
+    candidates = [
         (extent["xmax"] + margin, cy, -wipe, 0.0),
         (extent["xmin"] - margin, cy, wipe, 0.0),
         (cx, extent["ymin"] - margin, 0.0, wipe),
         (cx, extent["ymax"] + margin, 0.0, -wipe),
     ]
-    for x, y, dx, dy in cands:
+    for x, y, dx, dy in candidates:
         if edge <= x <= bx - edge and edge <= y <= by - edge:
             return (round(x, 3), round(y, 3), round(x + dx, 3), round(y + dy, 3))
     return None
 
 
 def purge_line_moves(strip, purge, purge_feed, retract, travel_z):
-    (x0, y0), (x1, y1), (sx, sy) = strip
-    e = purge / 2.0
-    f = purge_feed / PURGE_E_PER_MM
-    qx, qy = x0 + (x1 - x0) / 4.0, y0 + (y1 - y0) / 4.0
-    wx, wy = x0 + sx + (x1 - x0) / 5.0, y0 + sy + (y1 - y0) / 5.0
+    (x0, y0), (x1, y1), (side_x, side_y) = strip
+    extrude = purge / 2.0
+    feed = purge_feed / PURGE_E_PER_MM
+    quarter_x, quarter_y = x0 + (x1 - x0) / 4.0, y0 + (y1 - y0) / 4.0
+    wipe_x, wipe_y = x0 + side_x + (x1 - x0) / 5.0, y0 + side_y + (y1 - y0) / 5.0
     return [f"G1 Z{PURGE_Z:.2f} F240",
-            f"G1 X{qx:.3f} Y{qy:.3f} E{e / 4.0:.4f} F{f / 2.0:g}",
-            f"G1 X{x1:.3f} Y{y1:.3f} E{e * 0.75:.4f} F{f:g}",
-            f"G1 X{x1 + sx:.3f} Y{y1 + sy:.3f} F{f:g}",
-            f"G1 X{x0 + sx:.3f} Y{y0 + sy:.3f} E{e:.4f} F{f:g}",
+            f"G1 X{quarter_x:.3f} Y{quarter_y:.3f} E{extrude / 4.0:.4f} F{feed / 2.0:g}",
+            f"G1 X{x1:.3f} Y{y1:.3f} E{extrude * 0.75:.4f} F{feed:g}",
+            f"G1 X{x1 + side_x:.3f} Y{y1 + side_y:.3f} F{feed:g}",
+            f"G1 X{x0 + side_x:.3f} Y{y0 + side_y:.3f} E{extrude:.4f} F{feed:g}",
             f"G1 E-{retract:g} F1200",
-            f"G1 X{wx:.3f} Y{wy:.3f} F9000",
+            f"G1 X{wipe_x:.3f} Y{wipe_y:.3f} F9000",
             f"G1 Z{travel_z:.2f} F600"]
 
 
-def build_preamble(st, observed, extent, *, bed=(220.0, 220.0, 250.0), lift=15.0, purge=20.0,
+def build_preamble(state, observed, extent, *, bed=(220.0, 220.0, 250.0), lift=15.0, purge=20.0,
                    purge_feed=150.0, retract=0.8, margin=10.0, edge=5.0, purge_line=True):
-    """Gcode that lifts, parks beside the part, reheats, purges and returns to state `st`."""
-    x, y, z, e = st["xyze"]
-    oz = observed[2]
-    hot, bedt = st["hotend"], st["bed"]
-    purge_on = hot > 0
+    """Gcode that lifts, parks beside the part, reheats, purges and returns to `state`."""
+    x, y, z, extruder = state["xyze"]
+    observed_z = observed[2]
+    hotend, bed_target = state["hotend"], state["bed"]
+    purge_on = hotend > 0
     do_purge = purge_on and purge > 0
-    travel_z = max(oz, st.get("zext", 0.0)) + lift
+    travel_z = max(observed_z, state.get("zext", 0.0)) + lift
     if travel_z > bed[2] - 1.0:
         raise ValueError(f"not enough Z travel left to lift the nozzle {lift:.0f} mm clear of the printed part "
                          f"({travel_z:.1f} mm needed, {bed[2] - 1.0:.1f} available)")
-    lift_eff = travel_z - oz
+    lift_by = travel_z - observed_z
     park = strip = None
     if do_purge and purge_line and extent is not None:
-        strip = choose_strip(extent, bed, max(oz, st.get("zext", 0.0)), purge)
+        strip = choose_strip(extent, bed, max(observed_z, state.get("zext", 0.0)), purge)
     if purge_on and not strip:
         if extent is None:
             raise ValueError("cannot tell where the part is, so there is no safe place to purge")
         park = choose_park(extent, bed, margin, edge)
         if park is None:
             raise ValueError("no free area beside the part to purge on this bed")
-    L = []
-    if st.get("m73"):
-        L.append(st["m73"])
-    L += ["G91", f"G1 Z{lift_eff:.2f} F240", "G90", "M83"]       # G90 also resets the extruder mode
+    lines = []
+    if state.get("m73"):
+        lines.append(state["m73"])
+    lines += ["G91", f"G1 Z{lift_by:.2f} F240", "G90", "M83"]       # G90 also resets the extruder mode
     if purge_on:
-        px, py = strip[0] if strip else park[:2]
-        L.append(f"G1 X{px:.3f} Y{py:.3f} F6000")
-    if bedt > 0:
-        L += [f"M140 S{bedt:g}", f"M190 S{bedt:g}"]
-    if hot > 0:
-        L += [f"M104 S{hot:g}", f"M109 S{hot:g}"]
-    if bedt > 0:
-        L.append(f"M140 S{bedt:g}")
-    retracted = st.get("ret", 0.0) < -0.1
-    rr = abs(st["ret"]) if retracted else (st.get("retract_len") or retract)
-    if rr > 8.0:
-        raise ValueError(f"the file expects {rr:.1f} mm of filament to be retracted at this point: more than the 8 mm "
-                         "the preamble can restore")
+        start_x, start_y = strip[0] if strip else park[:2]
+        lines.append(f"G1 X{start_x:.3f} Y{start_y:.3f} F6000")
+    if bed_target > 0:
+        lines += [f"M140 S{bed_target:g}", f"M190 S{bed_target:g}"]
+    if hotend > 0:
+        lines += [f"M104 S{hotend:g}", f"M109 S{hotend:g}"]
+    if bed_target > 0:
+        lines.append(f"M140 S{bed_target:g}")
+    retracted = state.get("ret", 0.0) < -0.1
+    retraction = abs(state["ret"]) if retracted else (state.get("retract_len") or retract)
+    if retraction > 8.0:
+        raise ValueError(f"the file expects {retraction:.1f} mm of filament to be retracted at this point: more than "
+                         "the 8 mm the preamble can restore")
     if strip:
-        L += purge_line_moves(strip, purge, purge_feed, rr, travel_z)
+        lines += purge_line_moves(strip, purge, purge_feed, retraction, travel_z)
     elif purge_on:
-        wx, wy = park[2:]
+        wipe_x, wipe_y = park[2:]
         if do_purge:
-            L += [f"G1 E{purge:g} F{purge_feed:g}", "G4 P3000", f"G1 E-{rr:g} F1200"]
-            L += [f"G1 X{wx:.3f} Y{wy:.3f} F9000", f"G1 X{px:.3f} Y{py:.3f} F9000"]
-        L.append(f"G1 X{wx:.3f} Y{wy:.3f} F6000")
-    L += [f"G1 X{x:.3f} Y{y:.3f} F9000", f"G1 Z{z:.3f} F240"]
+            lines += [f"G1 E{purge:g} F{purge_feed:g}", "G4 P3000", f"G1 E-{retraction:g} F1200"]
+            lines += [f"G1 X{wipe_x:.3f} Y{wipe_y:.3f} F9000", f"G1 X{start_x:.3f} Y{start_y:.3f} F9000"]
+        lines.append(f"G1 X{wipe_x:.3f} Y{wipe_y:.3f} F6000")
+    lines += [f"G1 X{x:.3f} Y{y:.3f} F9000", f"G1 Z{z:.3f} F240"]
     if do_purge and not retracted:
-        L.append(f"G1 E{rr:g} F1200")
-    L += [f"M220 S{st['speed']:g}", f"M221 S{st['flow']:g}"]
-    L += list(st.get("accel", [])) + list(st.get("jerk", []))
-    L.append(f"M106 S{st['fan']:g}" if st["fan"] > 0 else "M107")
-    if st.get("feed"):
-        L.append(f"G1 F{st['feed']:g}")
-    if not st["abs_xyz"]:
-        L.append("G91")
-    L += ["M82", f"G92 E{e:.5f}"] if st["abs_e"] else ["M83"]
-    return dict(lines=L, park=park or strip[0] if purge_on else None, lift=lift_eff, strip=strip)
+        lines.append(f"G1 E{retraction:g} F1200")
+    lines += [f"M220 S{state['speed']:g}", f"M221 S{state['flow']:g}"]
+    lines += list(state.get("accel", [])) + list(state.get("jerk", []))
+    lines.append(f"M106 S{state['fan']:g}" if state["fan"] > 0 else "M107")
+    if state.get("feed"):
+        lines.append(f"G1 F{state['feed']:g}")
+    if not state["abs_xyz"]:
+        lines.append("G91")
+    lines += ["M82", f"G92 E{extruder:.5f}"] if state["abs_e"] else ["M83"]
+    return dict(lines=lines, park=park or strip[0] if purge_on else None, lift=lift_by, strip=strip)
 
 
 def file_fingerprint(path):
-    h = hashlib.sha256()
-    dec = codecs.getincrementaldecoder("utf-8")("strict")
-    ok = True
+    digest = hashlib.sha256()
+    decoder = codecs.getincrementaldecoder("utf-8")("strict")
+    valid = True
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-            if ok:
+            digest.update(chunk)
+            if valid:
                 try:
-                    dec.decode(chunk)
+                    decoder.decode(chunk)
                 except UnicodeDecodeError:
-                    ok = False
-    return h.hexdigest(), ok
+                    valid = False
+    return digest.hexdigest(), valid
 
 
-def append_record(path, **rec):
-    rec.setdefault("ts", round(time.time(), 3))
+def append_record(path, **record):
+    record.setdefault("ts", round(time.time(), 3))
     with open(path, "a", encoding="utf-8") as fh:
-        fh.write("\n" + json.dumps(rec, separators=(",", ":")) + "\n")
+        fh.write("\n" + json.dumps(record, separators=(",", ":")) + "\n")
         fh.flush()
         os.fsync(fh.fileno())
 
@@ -517,9 +520,9 @@ class Journal:
                 except (OSError, ValueError):
                     pass
 
-    def write(self, **rec):
-        rec.setdefault("ts", round(time.time(), 3))
-        self._fh.write(json.dumps(rec, separators=(",", ":")) + "\n")
+    def write(self, **record):
+        record.setdefault("ts", round(time.time(), 3))
+        self._fh.write(json.dumps(record, separators=(",", ":")) + "\n")
         self._dirty = True
 
     def close(self):
@@ -534,11 +537,11 @@ class Journal:
 def _parse(chunk, into):
     for raw in chunk.splitlines():
         try:
-            r = json.loads(raw)
+            record = json.loads(raw)
         except ValueError:
             continue
-        if isinstance(r, dict):
-            into.append(r)
+        if isinstance(record, dict):
+            into.append(record)
 
 
 def read_journal(path, head_bytes=16384, tail_bytes=262144):
@@ -549,57 +552,57 @@ def read_journal(path, head_bytes=16384, tail_bytes=262144):
         _parse(fh.read(head_bytes).decode("utf-8", "replace"), recs_head)
         if size > head_bytes:
             fh.seek(max(head_bytes, size - tail_bytes))
-            raw = fh.read().decode("utf-8", "replace")
+            text = fh.read().decode("utf-8", "replace")
             if size - tail_bytes > head_bytes:
-                raw = raw.split("\n", 1)[-1]  # first line may be cut in half
-            _parse(raw, recs_tail)
+                text = text.split("\n", 1)[-1]  # first line may be cut in half
+            _parse(text, recs_tail)
     header = sha = end = stepper = link = None
     utf8 = True
     sent, sent_n, last_ts = [], [], None
     tail_recs = recs_tail if size > head_bytes else recs_head
-    for r in recs_head + recs_tail:
-        t = r.get("t")
-        if t in ("s", "h"):
-            last_ts = r.get("ts", last_ts)
-        if t == "h" and header is None:
-            header = r
-        elif t in ("sha", "meta"):
-            if r.get("sha256"):
-                sha, utf8 = r["sha256"], r.get("utf8", True)
-            if t == "meta" and r.get("s") is not None:
-                stepper = r["s"]
-        elif t == "m84":
-            stepper = r.get("s")
-        elif t == "link":
-            link = r
-        elif t == "e":
-            end = r
-    for r in tail_recs:
-        if r.get("t") == "s":
-            sent.append((r["l"], r["p"]))
-            sent_n.append((r.get("n"), r["l"], r["p"]))
+    for record in recs_head + recs_tail:
+        kind = record.get("t")
+        if kind in ("s", "h"):
+            last_ts = record.get("ts", last_ts)
+        if kind == "h" and header is None:
+            header = record
+        elif kind in ("sha", "meta"):
+            if record.get("sha256"):
+                sha, utf8 = record["sha256"], record.get("utf8", True)
+            if kind == "meta" and record.get("s") is not None:
+                stepper = record["s"]
+        elif kind == "m84":
+            stepper = record.get("s")
+        elif kind == "link":
+            link = record
+        elif kind == "e":
+            end = record
+    for record in tail_recs:
+        if record.get("t") == "s":
+            sent.append((record["l"], record["p"]))
+            sent_n.append((record.get("n"), record["l"], record["p"]))
     return dict(header=header, sha=sha, utf8=utf8, stepper=stepper, link=link, sent=sent, sent_n=sent_n,
                 end=end, last_ts=last_ts)
 
 
 def find_unfinished(directory, exclude=None):
     try:
-        names = sorted(n for n in os.listdir(directory) if n.endswith(".jsonl"))
+        names = sorted(entry for entry in os.listdir(directory) if entry.endswith(".jsonl"))
     except OSError:
         return None
     for name in reversed(names[-5:]):
-        p = os.path.join(directory, name)
-        if exclude and os.path.abspath(p) == os.path.abspath(exclude):
+        path = os.path.join(directory, name)
+        if exclude and os.path.abspath(path) == os.path.abspath(exclude):
             continue
         try:
-            j = read_journal(p)
+            journal = read_journal(path)
         except OSError:
             continue
-        if j["end"]:
+        if journal["end"]:
             return None
-        if j["header"] and j["sent"]:
-            j["path"] = p
-            return j
+        if journal["header"] and journal["sent"]:
+            journal["path"] = path
+            return journal
     return None
 
 
@@ -610,38 +613,38 @@ def scan_position(path, sent, observed, *, window=64, ahead=SCAN_AHEAD, tol_xyz=
     """Search the gcode around the last journalled line for the position the printer reports."""
     ox, oy, oz, oe = observed
     first, last = sent[-window:][0][1], sent[-1][1]
-    sim, pos, n, after = Sim(), 0, 0, None
+    sim, pos, line_number, after = Sim(), 0, 0, None
     hits, near, found_last, barriers, inside = [], 0, False, None, False
     base = None
     with open(path, "rb") as fh:
         for raw in fh:
             pos += len(raw)
-            n += 1
+            line_number += 1
             sim.apply(raw.decode("utf-8", "replace"))
             if pos == last:
                 found_last, barriers, after = True, sim.barriers, 0
-                base = n
+                base = line_number
             elif after is not None:
                 after += 1
                 if after > ahead:
                     break
             if pos < first:
                 continue
-            q = sim.pos
-            if max(abs(q["X"] - ox), abs(q["Y"] - oy), abs(q["Z"] - oz)) > tol_xyz:
+            position = sim.pos
+            if max(abs(position["X"] - ox), abs(position["Y"] - oy), abs(position["Z"] - oz)) > tol_xyz:
                 inside = False
                 continue
-            de = abs(q["E"] - oe)
-            if de <= tol_e:
+            distance_e = abs(position["E"] - oe)
+            if distance_e <= tol_e:
                 if not inside:
-                    hits.append([pos, n, sim.state()])
+                    hits.append([pos, line_number, sim.state()])
                 hits[-1][2]["run_barriers"] = sim.barriers
                 inside = True
             else:
                 inside = False
-                near += de <= near_e
+                near += distance_e <= near_e
     if base is not None:
-        hits = [(p, sent[-1][0] + ln - base, st) for p, ln, st in hits]
+        hits = [(offset, sent[-1][0] + number - base, state) for offset, number, state in hits]
     return dict(hits=hits, near=near, unknown=sim.unknown, barriers=barriers, found_last=found_last)
 
 
@@ -652,114 +655,115 @@ def decide(journal, observed_xyze, observed_temps, sim_states, *, probe=None, un
     warnings = []
     reheat = False
 
-    def no(reason, **kw):
+    def refuse(reason, **kw):
         return dict(ok=False, reason=reason, **kw)
 
     sent = journal["sent"]
     if not sent:
-        return no("journal has no sent file lines")
+        return refuse("journal has no sent file lines")
     if unknown:
-        return no("gcode contains commands the simulator does not know: " + ", ".join(sorted(unknown)))
+        return refuse("gcode contains commands the simulator does not know: " + ", ".join(sorted(unknown)))
     if max_gap is not None and journal["last_ts"] is not None:
         gap = (now if now is not None else time.time()) - journal["last_ts"]
         if gap > max_gap:
             if not assist:
-                return no(f"printer stood still {gap:.0f}s > {max_gap:.0f}s: position cannot be trusted")
+                return refuse(f"printer stood still {gap:.0f}s > {max_gap:.0f}s: position cannot be trusted")
             warnings.append(f"the printer stood still {gap:.0f}s (steppers release after {max_gap:.0f}s+): Marlin "
                             "still reports its position, but nobody has verified the head, bed and Z did not move")
     if observed_xyze is None:
-        return no("no M114 reading")
+        return refuse("no M114 reading")
     if not observed_temps or observed_temps[1] is None:
-        return no("no M105 temperature reading")
+        return refuse("no M105 temperature reading")
 
     if probe and probe.get("reset"):
-        return no("the printer rebooted when its serial port was opened; its position is gone")
+        return refuse("the printer rebooted when its serial port was opened; its position is gone")
 
-    def match(st):
-        sx, sy, sz, se = st["xyze"]
+    def match(state):
+        sx, sy, sz, se = state["xyze"]
         return abs(sx - ox) <= tol_xyz and abs(sy - oy) <= tol_xyz and abs(sz - oz) <= tol_xyz \
             and abs(se - oe) <= tol_e
 
     ox, oy, oz, oe = observed_xyze
 
-    def temps_ok(st, base, heat=None):
+    def temps_ok(state, base, heat=None):
         nonlocal reheat
-        why = check_temps(observed_temps, st, tol_temp, cold_margin)
+        why = check_temps(observed_temps, state, tol_temp, cold_margin)
         if why and assist:
             reheat = True
-            h = heat or st
-            warnings.append(f"heaters differ from the print ({why}): they will be reheated to {h['hotend']:g} C "
-                            f"nozzle / {h['bed']:g} C bed and the nozzle purged beside the part. The bed has "
-                            "cooled, so the part may have come loose or warped: check it first")
+            target_state = heat or state
+            warnings.append(f"heaters differ from the print ({why}): they will be reheated to "
+                            f"{target_state['hotend']:g} C nozzle / {target_state['bed']:g} C bed "
+                            "and the nozzle purged beside the part. "
+                            "The bed has cooled, so the part may have come loose or warped: check it first")
             return None
-        return no(why, **base) if why else None
+        return refuse(why, **base) if why else None
 
     if probe and probe.get("n") is not None and probe_ahead(journal, probe["n"]):
-        return no(f"the printer accepted lines (N{probe['n']}) that the journal does not have: the journal is behind "
-                  "(PC crash, lost records); resuming from the position alone could replay or skip work")
-    missing = [p for _, p in sent[-window:] if sim_states.get(p) is None]
+        return refuse(f"the printer accepted lines (N{probe['n']}) that the journal does not have: the journal is "
+                      "behind (PC crash, lost records); resuming from the position alone could replay or skip work")
+    missing = [offset for _, offset in sent[-window:] if sim_states.get(offset) is None]
     if missing:
-        return no(f"{len(missing)} journalled line offsets are not line boundaries of the gcode as simulated (newline "
-                  "handling differs from OctoPrint's); offsets cannot be trusted")
+        return refuse(f"{len(missing)} journalled line offsets are not line boundaries of the gcode as simulated "
+                      "(newline handling differs from OctoPrint's); offsets cannot be trusted")
 
     if probe and probe.get("n") is not None:
         target = probe_target(journal, probe["n"])
         if target:
-            n, lineno, pos = target
-            base = dict(pos=pos, lineno=lineno, matches=1, checked=1, method="probe", probe_n=probe["n"], line_n=n)
-            cand = [(pos, lineno)]
-            if probe["n"] > n and journal.get("next_pos") and n == journal["sent_n"][-1][0]:
-                cand.append((journal["next_pos"], lineno + 1))
-            sts = [(pos, lineno, sim_states.get(pos)) for pos, lineno in cand]
-            if any(st is None for _, _, st in sts):
-                return no("probe line could not be simulated", **base)
-            ok = [c for c in sts if match(c[2])]
-            if not ok:
-                return no(f"the printer says line N{probe['n']} was its last, but M114 does not match the gcode there",
-                          **base)
-            if len(ok) == 2 and (ok[0][2]["barriers"] != ok[1][2]["barriers"]
-                                 or abs(ok[0][2]["ext"] - ok[1][2]["ext"]) > 1e-6):
-                return no("cannot tell whether the printer executed a command that must not be replayed "
-                          "(M600/M0/G28/...): the journal is one line behind the printer", **base)
-            pos, lineno, st = ok[0]
+            number, lineno, pos = target
+            base = dict(pos=pos, lineno=lineno, matches=1, checked=1, method="probe", probe_n=probe["n"], line_n=number)
+            options = [(pos, lineno)]
+            if probe["n"] > number and journal.get("next_pos") and number == journal["sent_n"][-1][0]:
+                options.append((journal["next_pos"], lineno + 1))
+            simulated = [(pos, lineno, sim_states.get(pos)) for pos, lineno in options]
+            if any(state is None for _, _, state in simulated):
+                return refuse("probe line could not be simulated", **base)
+            fitting = [candidate for candidate in simulated if match(candidate[2])]
+            if not fitting:
+                return refuse(f"the printer says line N{probe['n']} was its last, but M114 does not match the "
+                              "gcode there", **base)
+            if len(fitting) == 2 and (fitting[0][2]["barriers"] != fitting[1][2]["barriers"]
+                                      or abs(fitting[0][2]["ext"] - fitting[1][2]["ext"]) > 1e-6):
+                return refuse("cannot tell whether the printer executed a command that must not be replayed "
+                              "(M600/M0/G28/...): the journal is one line behind the printer", **base)
+            pos, lineno, state = fitting[0]
             base.update(pos=pos, lineno=lineno)
-            bad = temps_ok(st, base)
-            return bad or dict(ok=True, reason="probe and position agree", state=st, tstate=st,
-                               warnings=warnings, reheat=reheat, **base)
+            problem = temps_ok(state, base)
+            return problem or dict(ok=True, reason="probe and position agree", state=state, tstate=state,
+                                   warnings=warnings, reheat=reheat, **base)
 
     if require_probe:
         why = "the PC rebooted since the print, so the end of the journal may be missing"
         if scan is None:
-            return no(why + ", and the gcode was not searched for the printer's position")
+            return refuse(why + ", and the gcode was not searched for the printer's position")
         if scan["unknown"]:
-            return no("gcode contains commands the simulator does not know: " + ", ".join(sorted(scan["unknown"])))
+            return refuse("gcode contains commands the simulator does not know: " + ", ".join(sorted(scan["unknown"])))
         base = dict(matches=len(scan["hits"]), checked=window + SCAN_AHEAD, method="scan")
         if not scan["found_last"]:
-            return no(why + ", and its last line is not a line boundary of the gcode", **base)
+            return refuse(why + ", and its last line is not a line boundary of the gcode", **base)
         if not scan["hits"]:
-            return no(why + ", and the printer's position fits no line near the last journalled one", **base)
+            return refuse(why + ", and the printer's position fits no line near the last journalled one", **base)
         if len(scan["hits"]) > 1 or scan["near"]:
-            return no(why + ", and the printer's position fits more than one place in the gcode: find the line by "
-                      "hand", **base)
-        pos, lineno, st = scan["hits"][0]
+            return refuse(why + ", and the printer's position fits more than one place in the gcode: find the line "
+                          "by hand", **base)
+        pos, lineno, state = scan["hits"][0]
         base.update(pos=pos, lineno=lineno)
-        if not scan["barriers"] == st["barriers"] == st["run_barriers"]:
-            return no("a command that must not be replayed or skipped (M600/M0/G28/...) lies between the matched "
-                      "line and the last journalled one", **base)
+        if not scan["barriers"] == state["barriers"] == state["run_barriers"]:
+            return refuse("a command that must not be replayed or skipped (M600/M0/G28/...) lies between the matched "
+                          "line and the last journalled one", **base)
         warnings.append(f"{why}: the resume line was found from the printer's position alone (one match, "
                         f"{lineno - sent[-1][0]:+d} lines from the last journalled line). Check that the nozzle "
                         "is still where the print stopped")
-        bad = temps_ok(st, base)
-        return bad or dict(ok=True, reason="position found in the gcode after a PC crash", state=st, tstate=st,
-                           warnings=warnings, reheat=reheat, **base)
-    cands = [(lineno, pos, sim_states.get(pos)) for lineno, pos in sent[-window:]]
-    nxt = sim_states.get(journal["next_pos"]) if journal.get("next_pos") else None
-    if nxt is not None and match(nxt):
-        cands.append((sent[-1][0] + 1, journal["next_pos"], nxt))
-    cands = [c for c in cands if c[2] is not None]
-    if not cands:
-        return no("no candidate line could be simulated")
-    idx = [i for i, c in enumerate(cands) if match(c[2])]
+        problem = temps_ok(state, base)
+        return problem or dict(ok=True, reason="position found in the gcode after a PC crash", state=state,
+                               tstate=state, warnings=warnings, reheat=reheat, **base)
+    candidates = [(lineno, pos, sim_states.get(pos)) for lineno, pos in sent[-window:]]
+    unjournalled = sim_states.get(journal["next_pos"]) if journal.get("next_pos") else None
+    if unjournalled is not None and match(unjournalled):
+        candidates.append((sent[-1][0] + 1, journal["next_pos"], unjournalled))
+    candidates = [candidate for candidate in candidates if candidate[2] is not None]
+    if not candidates:
+        return refuse("no candidate line could be simulated")
+    matching = [i for i, candidate in enumerate(candidates) if match(candidate[2])]
     last_sent = sim_states[sent[-1][1]]
     not_resumable = None
     if last_sent["ext"] == 0:
@@ -767,32 +771,33 @@ def decide(journal, observed_xyze, observed_temps, sim_states, *, probe=None, un
     elif all(abs(v) <= tol_xyz for v in observed_xyze) and not match(last_sent):
         not_resumable = ("the printer reports position 0, 0, 0: it has restarted and lost its position "
                          "(OctoPrint's virtual printer always restarts together with OctoPrint)")
-    if not idx:
-        return no(not_resumable or f"printer position matches none of the last {len(cands)} sent lines",
-                  checked=len(cands), matches=0)
-    nj = len([c for c in cands if c[1] != journal.get("next_pos")])
-    k = idx[0]      # earliest match: repeating a line is safe, skipping one is not
-    lineno, pos, st = cands[k]
-    tail = [c[2] for c in cands[k:nj]] or [st]
-    base = dict(pos=pos, lineno=lineno, matches=len(idx), checked=len(cands), method="position")
-    if tail[-1]["barriers"] != st["barriers"]:
-        line, _, blocked = next(c for c in cands[k:nj] if c[2]["barriers"] != st["barriers"])
-        return no(not_resumable or f"cannot tell whether the printer already ran {blocked['last_barrier']} "
-                  f"(line {line}), which must not be replayed", **base)
-    if abs(tail[-1]["ext"] - st["ext"]) > 1e-6:
-        return no("extrusion happens between the matched line and the last sent line (the head returned to the "
-                  "same place): replaying could extrude twice", **base)
-    if any((t["abs_xyz"], t["abs_e"]) != (st["abs_xyz"], st["abs_e"]) for t in tail):
-        return no("positioning mode (G90/G91/M82/M83) changes between the matched line and the last sent line",
-                  **base)
-    nxt_hit = [i for i in idx if i >= nj]
-    if nxt_hit and (cands[nxt_hit[0]][2]["barriers"] != tail[-1]["barriers"]
-                    or abs(cands[nxt_hit[0]][2]["ext"] - tail[-1]["ext"]) > 1e-6):
-        return no("a command that must not be replayed (M600/M0/G28/...) may have been executed without being "
-                  "journalled", **base)
+    if not matching:
+        return refuse(not_resumable or f"printer position matches none of the last {len(candidates)} sent lines",
+                      checked=len(candidates), matches=0)
+    journalled_count = len([candidate for candidate in candidates if candidate[1] != journal.get("next_pos")])
+    first = matching[0]      # earliest match: repeating a line is safe, skipping one is not
+    lineno, pos, state = candidates[first]
+    tail = [candidate[2] for candidate in candidates[first:journalled_count]] or [state]
+    base = dict(pos=pos, lineno=lineno, matches=len(matching), checked=len(candidates), method="position")
+    if tail[-1]["barriers"] != state["barriers"]:
+        line, _, blocked = next(candidate for candidate in candidates[first:journalled_count]
+                                if candidate[2]["barriers"] != state["barriers"])
+        return refuse(not_resumable or f"cannot tell whether the printer already ran {blocked['last_barrier']} "
+                      f"(line {line}), which must not be replayed", **base)
+    if abs(tail[-1]["ext"] - state["ext"]) > 1e-6:
+        return refuse("extrusion happens between the matched line and the last sent line (the head returned to the "
+                      "same place): replaying could extrude twice", **base)
+    if any((later["abs_xyz"], later["abs_e"]) != (state["abs_xyz"], state["abs_e"]) for later in tail):
+        return refuse("positioning mode (G90/G91/M82/M83) changes between the matched line and the last sent line",
+                      **base)
+    unjournalled_match = [i for i in matching if i >= journalled_count]
+    if unjournalled_match and (candidates[unjournalled_match[0]][2]["barriers"] != tail[-1]["barriers"]
+                               or abs(candidates[unjournalled_match[0]][2]["ext"] - tail[-1]["ext"]) > 1e-6):
+        return refuse("a command that must not be replayed (M600/M0/G28/...) may have been executed without being "
+                      "journalled", **base)
     last = tail[-1]
-    bad = temps_ok(last, base, heat=st)
-    if bad:
-        return bad
-    return dict(ok=True, reason="position matches", state=st, tstate=last, warnings=warnings,
+    problem = temps_ok(last, base, heat=state)
+    if problem:
+        return problem
+    return dict(ok=True, reason="position matches", state=state, tstate=last, warnings=warnings,
                 reheat=reheat, **base)

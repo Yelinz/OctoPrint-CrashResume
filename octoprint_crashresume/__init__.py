@@ -90,8 +90,8 @@ class CrashResumePlugin(
         return super().on_settings_save(data)
 
     def _max_gap(self, journal=None):
-        t = (journal or {}).get("stepper") or FIRMWARE_DEFAULT_STEPPER_TIMEOUT
-        return max(0, t - self._settings.get_int(["gap_margin_s"]))
+        timeout = (journal or {}).get("stepper") or FIRMWARE_DEFAULT_STEPPER_TIMEOUT
+        return max(0, timeout - self._settings.get_int(["gap_margin_s"]))
 
     def _bed(self):
         volume = self._printer_profile_manager.get_current_or_default()["volume"]
@@ -105,24 +105,24 @@ class CrashResumePlugin(
         return text if any(line and not line.startswith(";") for line in lines) else None
 
     def _jdir(self):
-        d = os.path.join(self.get_plugin_data_folder(), "journals")
-        os.makedirs(d, exist_ok=True)
-        return d
+        path = os.path.join(self.get_plugin_data_folder(), "journals")
+        os.makedirs(path, exist_ok=True)
+        return path
 
     def _prune(self):
         cutoff = time.time() - self._settings.get_int(["keep_days"]) * 86400
-        d = self._jdir()
-        for n in os.listdir(d):
-            p = os.path.join(d, n)
+        directory = self._jdir()
+        for name in os.listdir(directory):
+            path = os.path.join(directory, name)
             try:
-                if os.path.getmtime(p) < cutoff:
-                    os.remove(p)
+                if os.path.getmtime(path) < cutoff:
+                    os.remove(path)
             except OSError:
                 pass
 
     def _live_path(self):
-        j = self._journal
-        return j.path if j else None
+        journal = self._journal
+        return journal.path if journal else None
 
     def _plan_valid(self):
         if self._plan and time.time() > self._plan["expires"]:
@@ -167,24 +167,25 @@ class CrashResumePlugin(
         threading.Thread(target=self._startup_probe, daemon=True, name="crashresume-probe").start()
 
     def _startup_probe(self):
-        p = self._pending
-        h = p["header"]
-        port, baud = h.get("port"), h.get("baud")
+        pending = self._pending
+        header = pending["header"]
+        port, baud = header.get("port"), header.get("baud")
         if not port:
             self._probe_state = "skipped: journal has no port"
             return
         try:
             bauds = [baud] if isinstance(baud, int) and baud > 0 else []
-            bauds += [int(b) for b in str(self._settings.get(["probe_bauds"]) or "").replace(";", ",").split(",")
-                      if b.strip().isdigit()]
-            res = core.probe_bauds(lambda b: serial.Serial(port, b, timeout=0.3, exclusive=True), bauds)
-            res.update(journal=p["path"], ts=time.time())
-            self._startup_probe_result = res
-            self._probe_state = "done" if res["n"] is not None and not res["reset"] else (
-                "board reset when the port opened" if res["reset"] else
+            bauds += [int(rate) for rate in str(self._settings.get(["probe_bauds"]) or "").replace(";", ",").split(",")
+                      if rate.strip().isdigit()]
+            result = core.probe_bauds(lambda rate: serial.Serial(port, rate, timeout=0.3, exclusive=True), bauds)
+            result.update(journal=pending["path"], ts=time.time())
+            self._startup_probe_result = result
+            self._probe_state = "done" if result["n"] is not None and not result["reset"] else (
+                "board reset when the port opened" if result["reset"] else
                 "no reply (printer busy or silent); do not rely on the probe")
             self._logger.info("startup probe: last accepted line N=%s reset=%s alive=%s baud=%s tried=%s",
-                              res["n"], res["reset"], res.get("alive"), res.get("baud"), res.get("tried"))
+                              result["n"], result["reset"], result.get("alive"), result.get("baud"),
+                              result.get("tried"))
         except (OSError, ValueError):
             self._probe_state = "failed (port busy or unavailable)"
             self._logger.exception("startup probe failed; falling back to position matching")
@@ -215,16 +216,16 @@ class CrashResumePlugin(
                 stamp = int(time.time() * 1000)
                 while os.path.exists(os.path.join(self._jdir(), f"{stamp:013d}.jsonl")):
                     stamp += 1
-                j = core.Journal(os.path.join(self._jdir(), f"{stamp:013d}.jsonl"))
+                journal = core.Journal(os.path.join(self._jdir(), f"{stamp:013d}.jsonl"))
                 port, baud = self._conn or (None, None)
-                j.write(t="h", name=name or rel, rel=rel, path=path, size=size, mtime=mtime,
-                        port=port, baud=baud, boot_id=core.boot_id())
-                self._journal = j
+                journal.write(t="h", name=name or rel, rel=rel, path=path, size=size, mtime=mtime,
+                              port=port, baud=baud, boot_id=core.boot_id())
+                self._journal = journal
                 self._journal_link = link
                 self._meta, self._since_meta = {}, 0
                 if link and link.get("sha"):
                     self._meta = dict(sha256=link["sha"], utf8=True)
-                    j.write(t="sha", **self._meta)
+                    journal.write(t="sha", **self._meta)
                 need_sha = "sha256" not in self._meta
             except Exception:
                 self._logger.exception("cannot open journal; this job will not be resumable")
@@ -232,10 +233,10 @@ class CrashResumePlugin(
                 return
         if need_sha:
             threading.Thread(target=self._write_sha, args=(path, self._journal), daemon=True).start()
-        t = self._settings.get_int(["stepper_timeout_s"])
-        if t > 0:
+        timeout = self._settings.get_int(["stepper_timeout_s"])
+        if timeout > 0:
             self._stepper_changed = True
-            self._printer.commands([f"M84 S{t}"], tags={"plugin:crashresume"})
+            self._printer.commands([f"M84 S{timeout}"], tags={"plugin:crashresume"})
         self._pending = None
         self._recompute_status()
 
@@ -251,13 +252,13 @@ class CrashResumePlugin(
 
     def _close_journal(self, reason, final, failed=False):
         with self._jlock:
-            j, self._journal = self._journal, None
+            journal, self._journal = self._journal, None
             self._journal_link = None
             self._plan = None
             self._closed_at = time.time()
             if not failed:
                 self._journal_failed = False
-            if j is None:
+            if journal is None:
                 if final:
                     self._restore_stepper()
                 if final and self._failed_path:
@@ -271,19 +272,19 @@ class CrashResumePlugin(
                         self._recompute_status()
                 return
             if failed:
-                self._failed_path = j.path
+                self._failed_path = journal.path
             try:
-                j.write(t="e" if (final or failed) else "x", why=reason)
+                journal.write(t="e" if (final or failed) else "x", why=reason)
             except (OSError, ValueError):
                 self._logger.exception("cannot write journal end record")
                 try:
-                    core.append_record(j.path, t="e" if (final or failed) else "x", why=reason)
+                    core.append_record(journal.path, t="e" if (final or failed) else "x", why=reason)
                 except OSError:
                     self._logger.exception("cannot write journal end record (fallback); a full disk? "
                                            "the journal may stay pending")
             finally:
                 try:
-                    j.close()
+                    journal.close()
                 except (OSError, ValueError):
                     self._logger.exception("cannot close journal")
         if final:
@@ -298,15 +299,15 @@ class CrashResumePlugin(
             self._printer.commands([f"M84 S{self._settings.get_int(['restore_timeout_s'])}"],
                                    tags={"plugin:crashresume"})
 
-    def hook_sent(self, comm_instance, phase, cmd, cmd_type, gcode, subcode=None, tags=None, *a, **kw):
+    def hook_sent(self, comm_instance, phase, cmd, cmd_type, gcode, subcode=None, tags=None, *args, **kwargs):
         if cmd and cmd[:3] in ("M84", "M18"):
             try:
-                name, prm = core.parse_command(cmd)
-                if name in ("M84", "M18") and "S" in prm:
+                name, params = core.parse_command(cmd)
+                if name in ("M84", "M18") and "S" in params:
                     with self._jlock:
                         if self._journal:
-                            self._meta["s"] = int(prm["S"])
-                            self._journal.write(t="m84", s=int(prm["S"]))
+                            self._meta["s"] = int(params["S"])
+                            self._journal.write(t="m84", s=int(params["S"]))
             except (OSError, ValueError):
                 self._logger.exception("cannot journal stepper timeout")
         if not tags or "source:file" not in tags:
@@ -330,13 +331,13 @@ class CrashResumePlugin(
                 file = job.get("file") or {}
                 self._ensure_journal(file.get("origin"), file.get("path"), file.get("name"))
             try:
-                n = comm_instance._current_line - 1 if comm_instance._needs_checksum(gcode) else None
+                number = comm_instance._current_line - 1 if comm_instance._needs_checksum(gcode) else None
             except AttributeError:
-                n = None
+                number = None
             link = None
             with self._jlock:
                 if self._journal:
-                    self._journal.write(t="s", l=line, p=pos, n=n)
+                    self._journal.write(t="s", l=line, p=pos, n=number)
                     link, self._journal_link = self._journal_link, None
                     self._since_meta += 1
                     if self._since_meta >= META_EVERY and self._meta:
@@ -364,10 +365,10 @@ class CrashResumePlugin(
             self._close_journal("journal-error", final=False, failed=True)
             self._journal_failed = True
 
-    def hook_received(self, comm_instance, line, *a, **kw):
-        q = self._probe
-        if q is not None:
-            q.put(line)
+    def hook_received(self, comm_instance, line, *args, **kwargs):
+        replies = self._probe
+        if replies is not None:
+            replies.put(line)
         return line
 
     def get_template_configs(self):
@@ -393,23 +394,23 @@ class CrashResumePlugin(
     def on_api_get(self, request):
         if not self._resume_lock.locked():
             self._recompute_status()
-        p, plan = self._pending, self._plan_valid()
-        pr = self._startup_probe_result
+        pending, plan = self._pending, self._plan_valid()
+        probe = self._startup_probe_result
         return flask.jsonify(
             status=self._status,
             busy=self._resume_lock.locked(),
             last_result=self._last_result,
-            probe=dict(state=self._probe_state, n=pr and pr.get("n"), reset=pr and pr.get("reset")),
+            probe=dict(state=self._probe_state, n=probe and probe.get("n"), reset=probe and probe.get("reset")),
             awaiting_confirmation=None if not plan else dict(
                 token=plan["token"] if Permissions.PRINT.can() else None,
                 expires_in=round(plan["expires"] - time.time(), 1), percent=plan.get("percent"),
                 lineno=plan["lineno"], method=plan["method"], observed=plan["observed"],
                 warnings=plan.get("warnings", []), reheat=plan.get("reheat", False),
                 preamble=plan.get("preamble", []) if Permissions.PRINT.can() else None),
-            pending=None if not p else dict(
-                name=p["header"].get("name"), recent_lines=len(p["sent"]), last_ts=p["last_ts"],
-                age_s=round(time.time() - (p["last_ts"] or 0), 1), prev=(p.get("link") or {}).get("prev")),
-            max_gap_s=self._max_gap(p))
+            pending=None if not pending else dict(
+                name=pending["header"].get("name"), recent_lines=len(pending["sent"]), last_ts=pending["last_ts"],
+                age_s=round(time.time() - (pending["last_ts"] or 0), 1), prev=(pending.get("link") or {}).get("prev")),
+            max_gap_s=self._max_gap(pending))
 
     def on_api_command(self, command, data):
         if not Permissions.PRINT.can():
@@ -486,13 +487,13 @@ class CrashResumePlugin(
         return self._printer.is_ready() and self._printer.is_operational()
 
     def _ask_printer(self, timeout=15):
-        q = self._probe = queue.Queue()
+        replies = self._probe = queue.Queue()
         self._printer.commands(["M114", "M105"], tags={"plugin:crashresume"})
         pos = temps = None
         deadline = time.time() + timeout
         while time.time() < deadline and (pos is None or temps is None):
             try:
-                line = q.get(timeout=1)
+                line = replies.get(timeout=1)
             except queue.Empty:
                 continue
             pos = pos or core.parse_m114(line)
@@ -501,86 +502,86 @@ class CrashResumePlugin(
         return pos, temps
 
     @staticmethod
-    def _file_matches(h, path):
-        return os.path.exists(path) and os.path.getsize(path) == h["size"] and \
-            abs(os.path.getmtime(path) - h["mtime"]) <= 1
+    def _file_matches(header, path):
+        return os.path.exists(path) and os.path.getsize(path) == header["size"] and \
+            abs(os.path.getmtime(path) - header["mtime"]) <= 1
 
     def _prepare(self):
         self._status = "probing"
-        p = self._pending
-        h = p["header"]
-        path = h["path"]
+        pending = self._pending
+        header = pending["header"]
+        path = header["path"]
         if not self._ready():
             return self._result(ok=False, reason="printer not connected, or not idle")
         if self._start_script():
             return self._result(ok=False, reason="OctoPrint's 'beforePrintStarted' GCODE script is not empty and "
                                                  "would run (e.g. homing) before the resumed stream: empty it "
                                                  "(Settings > GCODE Scripts) and run resume again")
-        if not self._file_matches(h, path):
+        if not self._file_matches(header, path):
             return self._result(ok=False, reason="gcode file changed or missing since the print")
-        if not p.get("sha"):
+        if not pending.get("sha"):
             return self._result(ok=False, reason="no file fingerprint (SHA-256) was journalled for that print "
                                                  "(too short, or hashing had not finished): cannot verify the file")
-        if not p.get("utf8", True):
+        if not pending.get("utf8", True):
             return self._result(ok=False, reason="gcode is not valid UTF-8: byte offsets cannot be trusted")
-        if core.file_fingerprint(path)[0] != p["sha"]:
+        if core.file_fingerprint(path)[0] != pending["sha"]:
             return self._result(ok=False, reason="gcode file content differs from the printed one")
 
         pos_obs, temps = self._ask_printer()
         window = self._settings.get_int(["window"])
-        offsets = [pp for _, pp in p["sent"][-window:]]
+        offsets = [offset for _, offset in pending["sent"][-window:]]
         probe = self._startup_probe_result
-        if probe and probe.get("journal") != p["path"]:
+        if probe and probe.get("journal") != pending["path"]:
             probe = None
-        p["next_pos"] = core.next_line_end(path, p["sent"][-1][1]) if p["sent"] else None
-        if p["next_pos"]:
-            offsets.append(p["next_pos"])
+        pending["next_pos"] = core.next_line_end(path, pending["sent"][-1][1]) if pending["sent"] else None
+        if pending["next_pos"]:
+            offsets.append(pending["next_pos"])
         if probe and probe.get("n") is not None:
-            tgt = core.probe_target(p, probe["n"])
-            if tgt:
-                offsets.append(tgt[2])
-                if probe["n"] > tgt[0] and p["next_pos"] and tgt[0] == p["sent_n"][-1][0]:
-                    offsets.append(p["next_pos"])
+            target = core.probe_target(pending, probe["n"])
+            if target:
+                offsets.append(target[2])
+                if probe["n"] > target[0] and pending["next_pos"] and target[0] == pending["sent_n"][-1][0]:
+                    offsets.append(pending["next_pos"])
         states, unknown = core.simulate_candidates(path, offsets)
-        rebooted = bool(h.get("boot_id")) and core.boot_id() is not None and h["boot_id"] != core.boot_id()
+        rebooted = bool(header.get("boot_id")) and core.boot_id() is not None and header["boot_id"] != core.boot_id()
         assist = self._settings.get_boolean(["assisted_resume"])
         scan = None
-        if rebooted and pos_obs and p["sent"] and not (probe and probe.get("n") is not None):
-            scan = core.scan_position(path, p["sent"], pos_obs, window=window)
-        d = core.decide(p, pos_obs, temps, states, probe=probe, unknown=unknown, window=window,
-                        max_gap=self._max_gap(p), require_probe=rebooted, assist=assist, scan=scan)
-        d["strict_gap"] = not assist
-        d["observed"] = pos_obs
-        d["temps"] = temps
-        if d["ok"] and not assist and time.time() - p["last_ts"] > self._max_gap(p):
-            d.update(ok=False, reason="too much time passed while verifying; position no longer trusted")
-        if not d["ok"]:
-            return self._result(**d)
-        d.setdefault("warnings", [])
-        d.setdefault("reheat", False)
-        d["preamble"] = []
-        if d["reheat"]:
+        if rebooted and pos_obs and pending["sent"] and not (probe and probe.get("n") is not None):
+            scan = core.scan_position(path, pending["sent"], pos_obs, window=window)
+        decision = core.decide(pending, pos_obs, temps, states, probe=probe, unknown=unknown, window=window,
+                               max_gap=self._max_gap(pending), require_probe=rebooted, assist=assist, scan=scan)
+        decision["strict_gap"] = not assist
+        decision["observed"] = pos_obs
+        decision["temps"] = temps
+        if decision["ok"] and not assist and time.time() - pending["last_ts"] > self._max_gap(pending):
+            decision.update(ok=False, reason="too much time passed while verifying; position no longer trusted")
+        if not decision["ok"]:
+            return self._result(**decision)
+        decision.setdefault("warnings", [])
+        decision.setdefault("reheat", False)
+        decision["preamble"] = []
+        if decision["reheat"]:
             bed = self._bed()
             try:
                 if bed is None:
                     raise ValueError("only printers with a lower-left bed origin are supported")
-                g = self._settings.get_float
-                pre = core.build_preamble(
-                    d["state"], pos_obs, core.survey(path, d["pos"]), bed=bed, lift=g(["lift_mm"]),
-                    purge=g(["purge_mm"]), purge_feed=g(["purge_feed"]), retract=g(["retract_mm"]),
-                    margin=g(["park_margin"]), purge_line=self._settings.get_boolean(["purge_line"]))
+                setting = self._settings.get_float
+                preamble = core.build_preamble(
+                    decision["state"], pos_obs, core.survey(path, decision["pos"]), bed=bed, lift=setting(["lift_mm"]),
+                    purge=setting(["purge_mm"]), purge_feed=setting(["purge_feed"]), retract=setting(["retract_mm"]),
+                    margin=setting(["park_margin"]), purge_line=self._settings.get_boolean(["purge_line"]))
             except ValueError as ex:
-                d.update(ok=False, reason=f"assisted resume impossible: {ex}")
-                return self._result(**d)
-            d["preamble"] = pre["lines"]
-            d["park"] = pre["park"]
+                decision.update(ok=False, reason=f"assisted resume impossible: {ex}")
+                return self._result(**decision)
+            decision["preamble"] = preamble["lines"]
+            decision["park"] = preamble["park"]
 
         ttl = self._settings.get_int(["confirm_ttl_s"])
         token = uuid.uuid4().hex
-        self._plan = dict(d, token=token, expires=time.time() + ttl, journal=p["path"], size=h["size"],
-                          percent=round(100.0 * d["pos"] / max(1, h["size"]), 1))
-        self._result(awaiting_confirmation=True, needs_ack=bool(d["warnings"]), expires_in=ttl, **d)
-        if self._settings.get_boolean(["auto_confirm"]) and not d["warnings"]:
+        self._plan = dict(decision, token=token, expires=time.time() + ttl, journal=pending["path"],
+                          size=header["size"], percent=round(100.0 * decision["pos"] / max(1, header["size"]), 1))
+        self._result(awaiting_confirmation=True, needs_ack=bool(decision["warnings"]), expires_in=ttl, **decision)
+        if self._settings.get_boolean(["auto_confirm"]) and not decision["warnings"]:
             self._execute(token)
 
     def _safe_stop(self):
@@ -588,10 +589,10 @@ class CrashResumePlugin(
                                tags={"plugin:crashresume"})
 
     def _execute(self, token, ack=False):
-        plan, p = self._plan_valid(), self._pending
-        if not plan or not p or plan["token"] != token:
+        plan, pending = self._plan_valid(), self._pending
+        if not plan or not pending or plan["token"] != token:
             return self._result(ok=False, reason="plan expired or replaced; run resume again")
-        if p["path"] != plan["journal"]:
+        if pending["path"] != plan["journal"]:
             self._plan = None
             return self._result(ok=False, reason="the interrupted print changed since the plan was made; "
                                                  "run resume again")
@@ -599,15 +600,16 @@ class CrashResumePlugin(
             return self._result(ok=False, reason="the plan has warnings that must be acknowledged; confirm again "
                                                  "with acknowledge=true: " + "; ".join(plan["warnings"]))
         self._plan = None
-        h = p["header"]
-        path = h["path"]
+        header = pending["header"]
+        path = header["path"]
         if self._printer.is_printing() or not self._ready():
             return self._result(ok=False, reason="printer no longer ready")
         if self._start_script():
             return self._result(ok=False, reason="a 'beforePrintStarted' GCODE script appeared since the plan was made")
-        if (plan.get("strict_gap") or not plan.get("warnings")) and time.time() - p["last_ts"] > self._max_gap(p):
+        position_must_hold = plan.get("strict_gap") or not plan.get("warnings")
+        if position_must_hold and time.time() - pending["last_ts"] > self._max_gap(pending):
             return self._result(ok=False, reason="too much time passed; position no longer trusted")
-        if not self._file_matches(h, path):
+        if not self._file_matches(header, path):
             return self._result(ok=False, reason="gcode file changed since the plan was made")
         self._status = "probing"
         pos_now, temps_now = self._ask_printer(timeout=10)
@@ -621,9 +623,9 @@ class CrashResumePlugin(
         if why:
             return self._result(ok=False, reason="heaters changed since the plan was made: " + why)
         self._status = "resuming"
-        rel = h.get("rel") or h["name"]
-        self._link = dict(prev_path=p["path"], rel=rel, pos=plan["pos"], method=plan["method"],
-                          first_pos=core.next_line_end(path, plan["pos"]), sha=p.get("sha"),
+        rel = header.get("rel") or header["name"]
+        self._link = dict(prev_path=pending["path"], rel=rel, pos=plan["pos"], method=plan["method"],
+                          first_pos=core.next_line_end(path, plan["pos"]), sha=pending.get("sha"),
                           expires=time.time() + LINK_TTL)
         job = self._file_manager.create_job("local", rel)
         queued = False
