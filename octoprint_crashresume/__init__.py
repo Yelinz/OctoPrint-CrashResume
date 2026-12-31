@@ -9,7 +9,6 @@ import flask
 import octoprint.plugin
 import serial
 from octoprint.access.permissions import Permissions
-from octoprint.settings import settings as octoprint_settings
 
 from . import core
 
@@ -100,7 +99,7 @@ class CrashResumePlugin(
         return float(volume["width"]), float(volume["depth"]), float(volume["height"])
 
     def _start_script(self):
-        text = octoprint_settings().loadScript("gcode", "beforePrintStarted", source=True)
+        text = self._settings.settings.loadScript("gcode", "beforePrintStarted", source=True)
         lines = [line.strip() for line in (text or "").splitlines()]
         return text if any(line and not line.startswith(";") for line in lines) else None
 

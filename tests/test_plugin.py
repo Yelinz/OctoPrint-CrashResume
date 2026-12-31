@@ -734,11 +734,10 @@ class AssistedResume(Base):
 
     def test_start_script_detection_ignores_comments_and_blank_lines(self):
         pl = self.plugin()
-        fake = mock.Mock(); fake.return_value.loadScript.return_value = "; just a note\n\n   \n"
-        with mock.patch.object(m, "octoprint_settings", fake):
-            real = m.CrashResumePlugin._start_script(pl); self.assertIsNone(real)
-            fake.return_value.loadScript.return_value = "; note\nG28 ; home\n"; self.assertIn("G28", m.CrashResumePlugin._start_script(pl))
-            fake.return_value.loadScript.return_value = None; self.assertIsNone(m.CrashResumePlugin._start_script(pl))
+        load = mock.Mock(); pl._settings.settings = mock.Mock(loadScript=load)
+        for script, blocks in (("; just a note\n\n   \n", False), ("; note\nG28 ; home\n", True), (None, False)):
+            load.return_value = script
+            self.assertEqual(bool(m.CrashResumePlugin._start_script(pl)), blocks)
 
     def test_startup_probe_falls_back_to_250000_when_recorded_baud_is_garbage(self):
         pl = self.plugin(probe_on_startup=True); self.make_journal(pl, with_n=True); pl._refresh_pending(); opened = []
